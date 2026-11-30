@@ -1,7 +1,7 @@
 // Tipos y llamadas a la API de simespana (src/simespana/api.py).
 
 export type NodeType = 'persona' | 'empresa' | 'ministerio'
-export type EdgeType = 'trabajo' | 'familia' | 'amistad' | 'alquiler' | 'propiedad'
+export type EdgeType = 'trabajo' | 'familia' | 'amistad' | 'alquiler' | 'propiedad' | 'red_social'
 
 export interface RunInfo {
   id: string
@@ -25,12 +25,16 @@ export interface GNode {
   region?: string
   estudios?: string
   vivienda?: string
+  /** red social: cuentas que le siguen / a las que sigue */
+  seguidores?: number
+  siguiendo?: number
   // empresa / ministerio
   sector?: string
   empleados?: number
   ventas?: number
 }
 
+/** en `red_social`, s sigue a t */
 export interface GEdge { s: string; t: string; tipo: EdgeType }
 export interface GraphData { mes: number; meses: number; nodes: GNode[]; edges: GEdge[] }
 

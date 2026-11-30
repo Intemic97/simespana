@@ -1,7 +1,5 @@
 import { createNodeBorderProgram } from '@sigma/node-border'
 import Graph from 'graphology'
-import forceAtlas2 from 'graphology-layout-forceatlas2'
-import FA2Layout from 'graphology-layout-forceatlas2/worker'
 import { useEffect, useRef, useState } from 'react'
 import Sigma from 'sigma'
 import type { NodeDisplayData, EdgeDisplayData } from 'sigma/types'
@@ -9,8 +7,7 @@ import type { GEdge, GNode, GraphData } from './api'
 import { edgeColor, INK, type Theme } from './colors'
 import { geoPosition, REGION_GEO } from './geo'
 
-export type SizeMode = 'uniforme' | 'saldo' | 'conexiones'
-export type LayoutMode = 'red' | 'mapa'
+export type SizeMode = 'uniforme' | 'saldo' | 'conexiones' | 'seguidores'
 
 interface Props {
   data: GraphData
@@ -18,31 +15,30 @@ interface Props {
   colorOf: (n: GNode) => string
   sizeMode: SizeMode
   edgeTypes: Set<string>
-  layoutMode: LayoutMode
-  layoutNonce: number
+  /** cambia al cambiar de ejecución: recoloca la cámara (un cambio de mes no la mueve) */
+  resetKey: number
   /** modo vecindario: 0 = todo el grafo; 1 o 2 = solo el nodo seleccionado y sus contactos a k saltos */
   hoodDepth: number
   onHoodSize?: (n: number) => void
-  /** dibuja los contornos de las comunidades (solo en modo mapa) */
+  /** dibuja los contornos y nombres de las comunidades */
   showMap: boolean
   selected: string | null
   /** resalta solo los nodos que cumplen el predicado (p. ej. al pasar por la leyenda) */
   spotlight: ((n: GNode) => boolean) | null
   onSelect: (id: string | null) => void
   onHover: (n: GNode | null) => void
-  onLayoutRunning: (running: boolean) => void
 }
 
 type NodeAttrs = { x: number; y: number; size: number; color: string; label: string; type: string; node: GNode; ring: string }
 type EdgeAttrs = { tipo: GEdge['tipo']; color: string; size: number }
 
-const LAYOUT_MS = 4000
 
 function baseSize(n: GNode, mode: SizeMode, degree: number, maxSaldo: number): number {
   if (n.tipo === 'empresa') return 3.5 + 1.6 * Math.sqrt(n.empleados ?? 0)
   if (n.tipo === 'ministerio') return 5 + 1.2 * Math.sqrt(n.empleados ?? 0)
   if (mode === 'saldo') return 1.6 + 7 * Math.sqrt(Math.max(0, n.saldo ?? 0) / maxSaldo)
   if (mode === 'conexiones') return 1.4 + 1.1 * Math.sqrt(degree)
+  if (mode === 'seguidores') return 1.6 + 1.3 * Math.sqrt(n.seguidores ?? 0)
   return 2.6
 }
 
@@ -50,11 +46,9 @@ export default function GraphView(p: Props) {
   const container = useRef<HTMLDivElement>(null)
   const sigmaRef = useRef<Sigma<NodeAttrs, EdgeAttrs> | null>(null)
   const graphRef = useRef<Graph<NodeAttrs, EdgeAttrs> | null>(null)
-  const layoutRef = useRef<FA2Layout | null>(null)
   const hovered = useRef<string | null>(null)
-  const lastNonce = useRef(p.layoutNonce)
+  const lastReset = useRef<number | null>(null)
   const version = useRef(0)
-  const lastLayout = useRef<LayoutMode | null>(null)
   const mapCanvas = useRef<HTMLCanvasElement>(null)
   const hoodRef = useRef<() => Set<string> | null>(() => null)
   const props = useRef(p)
@@ -108,6 +102,7 @@ export default function GraphView(p: Props) {
     let focusCache: Set<string> | null = null
     let focusKey = ''
     let hoodCache: Set<string> | null = null
+    let hoodDist = new Map<string, number>()
     let hoodKey = ''
 
     function currentHood(): Set<string> | null {
@@ -116,8 +111,10 @@ export default function GraphView(p: Props) {
       if (k !== hoodKey) {
         hoodKey = k
         hoodCache = null
+        hoodDist = new Map()
         if (selected && hoodDepth > 0 && graph.hasNode(selected)) {
           hoodCache = new Set([selected])
+          hoodDist.set(selected, 0)
           let frontier = [selected]
           for (let d = 0; d < hoodDepth; d++) {
             const next: string[] = []
@@ -125,7 +122,7 @@ export default function GraphView(p: Props) {
               graph.forEachEdge(n, (_e, a, s1, t1) => {
                 if (!edgeTypes.has(a.tipo)) return
                 const o = s1 === n ? t1 : s1
-                if (!hoodCache!.has(o)) { hoodCache!.add(o); next.push(o) }
+                if (!hoodCache!.has(o)) { hoodCache!.add(o); hoodDist.set(o, d + 1); next.push(o) }
               })
             }
             frontier = next
@@ -175,6 +172,8 @@ export default function GraphView(p: Props) {
       if (hood) {
         const [s1, t1] = graph.extremities(key)
         if (!hood.has(s1) || !hood.has(t1)) return { hidden: true }
+        // solo las aristas que llevan de un nivel al siguiente (no las internas de cada nivel)
+        if (Math.abs(hoodDist.get(s1)! - hoodDist.get(t1)!) !== 1) return { hidden: true }
       }
       const focus = currentFocus()
       if (focus) {
@@ -184,7 +183,7 @@ export default function GraphView(p: Props) {
         return { color: edgeColor(a.tipo, theme), size: 1.6, zIndex: 1 }
       }
       if (hood) return { color: edgeColor(a.tipo, theme), size: 1, zIndex: 1 }
-      return { color: INK[theme].edge, size: 0.35 }
+      return { color: a.tipo === 'red_social' ? INK[theme].edgeSoft : INK[theme].edge, size: 0.35 }
     }
 
     sigma.on('clickNode', ({ node }) => props.current.onSelect(node))
@@ -210,7 +209,6 @@ export default function GraphView(p: Props) {
     current = sigma
     setReady(r => r + 1)
     return () => {
-      layoutRef.current?.kill()
       sigma.kill()
       current = null
     }
@@ -220,21 +218,15 @@ export default function GraphView(p: Props) {
   useEffect(() => {
     const sigma = sigmaRef.current, graph = graphRef.current
     if (!sigma || !graph) return
-    layoutRef.current?.kill()
-    layoutRef.current = null
-    // mismo run y misma disposición (p. ej. cambio de mes): se conservan posiciones y cámara
-    const continuing = p.layoutNonce === lastNonce.current && p.layoutMode === lastLayout.current && graph.order > 0
-    const prev = new Map<string, { x: number; y: number }>()
-    if (continuing && p.layoutMode === 'red') graph.forEachNode((k, a) => prev.set(k, { x: a.x, y: a.y }))
-    lastNonce.current = p.layoutNonce
-    lastLayout.current = p.layoutMode
-    sigma.setCustomBBox(p.layoutMode === 'mapa' ? SPAIN_BBOX : null)
+    // misma ejecución (p. ej. cambio de mes): se conserva la cámara
+    const continuing = p.resetKey === lastReset.current && graph.order > 0
+    lastReset.current = p.resetKey
+    sigma.setCustomBBox(SPAIN_BBOX)
     graph.clear()
 
     for (const n of p.data.nodes) {
-      const pos = prev.get(n.id) ?? geoPosition(n.id, n.region)
       graph.addNode(n.id, {
-        ...pos, size: 3, color: '#999', label: n.nombre, node: n,
+        ...geoPosition(n.id, n.region), size: 3, color: '#999', label: n.nombre, node: n,
         type: n.tipo === 'persona' ? 'circle' : 'border', ring: '#fff',
       })
     }
@@ -243,30 +235,14 @@ export default function GraphView(p: Props) {
     }
     version.current++
     applyStyle()
-    const focusSelected = () => {
-      const sel = props.current.selected
-      if (sel && graph.hasNode(sel)) frameNode(sigma, graph, sel, props.current.edgeTypes)
-    }
-
     if (continuing) return
-    if (p.layoutMode === 'red') {
-      const settings = forceAtlas2.inferSettings(graph)
-      const layout = new FA2Layout(graph, {
-        settings: { ...settings, linLogMode: true, outboundAttractionDistribution: true, barnesHutOptimize: true, barnesHutTheta: 0.6, gravity: 1, scalingRatio: 2, slowDown: 4, adjustSizes: false },
-        getEdgeWeight: (_e, a) => (a.tipo === 'trabajo' ? 0.6 : a.tipo === 'amistad' ? 0.8 : 1.2),
-      })
-      layoutRef.current = layout
-      layout.start()
-      p.onLayoutRunning(true)
-      const timer = setTimeout(() => { layout.stop(); p.onLayoutRunning(false); focusSelected() }, LAYOUT_MS)
-      return () => { clearTimeout(timer); layout.kill(); p.onLayoutRunning(false) }
-    }
-    if (props.current.selected && graph.hasNode(props.current.selected)) {
+    const sel = props.current.selected
+    if (sel && graph.hasNode(sel)) {
       sigma.refresh()
-      focusSelected()
+      frameNode(sigma, graph, sel, props.current.edgeTypes)
     } else sigma.getCamera().animatedReset({ duration: 300 })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.data, p.layoutMode, p.layoutNonce, ready])
+  }, [p.data, p.resetKey, ready])
 
   // ---- contornos de las comunidades autónomas -------------------------------------
   function drawMap() {
@@ -281,8 +257,8 @@ export default function GraphView(p: Props) {
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, width, height)
-    const { showMap, layoutMode, theme } = props.current
-    if (!showMap || layoutMode !== 'mapa' || graphRef.current?.order === 0) return
+    const { showMap, theme } = props.current
+    if (!showMap || graphRef.current?.order === 0) return
     const ink = INK[theme]
     ctx.lineJoin = 'round'
     for (const g of Object.values(REGION_GEO)) {
@@ -314,7 +290,7 @@ export default function GraphView(p: Props) {
   useEffect(() => {
     drawMap()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.showMap, p.layoutMode, p.theme])
+  }, [p.showMap, p.theme])
 
   // ---- estilo (color y tamaño) ---------------------------------------------------
   function applyStyle() {

@@ -181,3 +181,45 @@ def test_fiscal_reconciles_with_state_revenue(tmp_path):
     serie = fiscal.person_series(db, int(con.execute(
         "SELECT dst FROM transactions WHERE kind='nomina' LIMIT 1").fetchone()[0][1:]))
     assert any(r["irpf_trabajo"] > 0 and r["iva"] > 0 for r in serie)
+
+
+def test_social_network_does_not_change_economy(tmp_path):
+    """La red social usa su propio RNG: con y sin ella, la economía es idéntica."""
+    from simespana.economy import Economy
+    from simespana.ledger import Ledger
+    from simespana.population import generate
+    from simespana.social import SocialNetwork
+
+    def balances(with_social: bool):
+        params = C.Params()
+        persons, firms, gov, rel = generate(300, 4, params)
+        social = SocialNetwork(persons, [(a, b) for a, b, k in rel if k == "amistad"], 4) \
+            if with_social else None
+        eco = Economy(persons, firms, gov, params, Ledger(None), 4, rel, social)
+        for m in range(14):
+            eco.month = m
+            eco.step()
+            eco.ledger.flush()
+        return [p.balance for p in eco.persons], social
+
+    plain, _ = balances(False)
+    social_b, social = balances(True)
+    assert plain == social_b
+    assert len(social.edges) > 300 and all(a != b for a, b in social.edges)
+    assert len(set(social.edges)) == len(social.edges)
+
+
+def test_api_social_edges(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from simespana.api import create_app
+    simulation.run(policy.Scenario(), 300, 3, seed=5, db_path=tmp_path / "r.db", verbose=False)
+    c = TestClient(create_app(tmp_path))
+    g = c.get("/api/graph", params={"run": "r.db"}).json()
+    soc = [e for e in g["edges"] if e["tipo"] == "red_social"]
+    assert soc
+    nodes = {n["id"]: n for n in g["nodes"]}
+    target = soc[0]["t"]
+    assert nodes[target]["seguidores"] == sum(e["t"] == target for e in soc)
+    p = c.get(f"/api/person/{target[1:]}", params={"run": "r.db"}).json()
+    assert any(r["tipo"] == "seguidor" and r["id"] == soc[0]["s"] for r in p["relaciones"])

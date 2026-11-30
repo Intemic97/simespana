@@ -32,6 +32,7 @@ export const SECTOR: Record<string, string> = {
 export const RELACION: Record<string, string> = {
   familia: 'Familia', amistad: 'Amistad', casero: 'Casero', inquilino: 'Inquilino',
   trabaja_en: 'Trabaja en', propietario_de: 'Propietario de',
+  sigue_a: 'Red social · sigue a', seguidor: 'Red social · le siguen',
 }
 export const EVENTO: Record<string, string> = {
   contratacion: 'Contratación', despido: 'Despido', despido_cierre: 'Despido por cierre',

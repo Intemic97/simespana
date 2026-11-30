@@ -13,6 +13,7 @@ from . import metrics, policy
 from .economy import Economy
 from .ledger import Ledger
 from .population import generate
+from .social import SocialNetwork
 
 
 def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
@@ -20,7 +21,8 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
     params = C.Params()
     ledger = Ledger(db_path)
     persons, firms, gov, relations = generate(n_persons, seed, params)
-    eco = Economy(persons, firms, gov, params, ledger, seed, relations)
+    social = SocialNetwork(persons, [(a, b) for a, b, k in relations if k == "amistad"], seed)
+    eco = Economy(persons, firms, gov, params, ledger, seed, relations, social)
 
     db = ledger.db
     meta = {"escenario": scenario.nombre, "descripcion": scenario.descripcion,
@@ -37,6 +39,9 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
                    [(a, b, k, 0) for a, b, k in relations])
     db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
                    [(p.id, p.landlord, "inquilino_de", 0) for p in persons if p.landlord is not None])
+    # red social: dirigida, a = seguidor, b = seguido
+    db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
+                   [(a, b, "sigue_a", 0) for a, b in social.edges])
 
     t0 = time.time()
     for month in range(months):

@@ -12,13 +12,13 @@ export const CATEGORICAL: Record<Theme, string[]> = {
 
 export const INK: Record<Theme, {
   bg: string; text: string; text2: string; surface: string; edge: string; faded: string
-  other: string; firm: string; mid: string; land: string; border: string; regionLabel: string
+  other: string; firm: string; mid: string; edgeSoft: string; land: string; border: string; regionLabel: string
 }> = {
   light: { bg: '#f6f6f3', text: '#191919', text2: '#666666', surface: '#ffffff', edge: '#e0e0da',
-    faded: '#e4e4e0', other: '#a3a3a3', firm: '#3a3a3a', mid: '#c4c4c4',
+    faded: '#e4e4e0', other: '#a3a3a3', firm: '#3a3a3a', mid: '#c4c4c4', edgeSoft: 'rgba(120,120,110,0.09)',
     land: 'rgba(255,255,255,0.75)', border: '#c2c2ba', regionLabel: 'rgba(25,25,25,0.45)' },
   dark: { bg: '#121212', text: '#efefef', text2: '#9c9c9c', surface: '#1c1c1c', edge: '#2e2e2e',
-    faded: '#262626', other: '#6b6b6b', firm: '#d6d6d6', mid: '#555555',
+    faded: '#262626', other: '#6b6b6b', firm: '#d6d6d6', mid: '#555555', edgeSoft: 'rgba(255,255,255,0.045)',
     land: 'rgba(255,255,255,0.035)', border: '#363636', regionLabel: 'rgba(239,239,239,0.42)' },
 }
 
@@ -51,13 +51,14 @@ export function quantile(values: number[], q: number): number {
   return s[Math.min(s.length - 1, Math.max(0, Math.floor(q * (s.length - 1))))]
 }
 
-export type ColorMode = 'situacion' | 'saldo' | 'renta' | 'edad' | 'region' | 'estudios' | 'vivienda' | 'sexo' | 'tipo'
+export type ColorMode = 'situacion' | 'saldo' | 'renta' | 'edad' | 'seguidores' | 'region' | 'estudios' | 'vivienda' | 'sexo' | 'tipo'
 
 export const COLOR_MODES: { key: ColorMode; label: string; hint: string }[] = [
   { key: 'situacion', label: 'Situación laboral', hint: 'empleado, parado, jubilado…' },
   { key: 'saldo', label: 'Riqueza', hint: 'saldo bancario (rojo = números rojos)' },
   { key: 'renta', label: 'Renta mensual', hint: 'ingresos netos del mes' },
   { key: 'edad', label: 'Edad', hint: '' },
+  { key: 'seguidores', label: 'Seguidores en redes', hint: 'influencia en la red social' },
   { key: 'region', label: 'Comunidad autónoma', hint: '7 mayores + otras' },
   { key: 'estudios', label: 'Estudios', hint: '' },
   { key: 'vivienda', label: 'Vivienda', hint: '' },
@@ -128,6 +129,18 @@ export function makeScale(mode: ColorMode, nodes: GNode[], theme: Theme, fmt: (v
           { t: 0, label: fmt(-lo) }, { t: 0.5, label: '0 €' }, { t: 1, label: fmt(hi) }] },
       }
     }
+    case 'seguidores': {
+      // escala logarítmica: la mayoría tiene pocos seguidores y unos pocos, cientos
+      const vals = persons.map(n => n.seguidores ?? 0)
+      const hi = Math.max(2, quantile(vals, 0.99))
+      const t = (v: number) => Math.log1p(v) / Math.log1p(hi)
+      const stops = SEQ[theme]
+      return {
+        color: n => n.tipo !== 'persona' ? ink.firm : (n.seguidores ?? 0) === 0 && (n.siguiendo ?? 0) === 0 ? ink.other : lerpStops(stops, t(n.seguidores ?? 0)),
+        legend: { kind: 'continuous', title: 'Seguidores en redes (gris = sin cuenta)', stops, ticks: [
+          { t: 0, label: '0' }, { t: t(Math.round(Math.sqrt(hi))), label: String(Math.round(Math.sqrt(hi))) }, { t: 1, label: `${Math.round(hi)}+` }] },
+      }
+    }
     case 'renta':
     case 'edad': {
       const vals = persons.map(n => (mode === 'renta' ? n.renta : n.edad) ?? 0)
@@ -150,6 +163,7 @@ export const EDGE_TYPES = [
   { key: 'amistad', label: 'Amistad' },
   { key: 'alquiler', label: 'Alquiler' },
   { key: 'propiedad', label: 'Propiedad de empresa' },
+  { key: 'red_social', label: 'Red social (sigue a)' },
 ] as const
 
 export const edgeColor = (tipo: string, theme: Theme) => {

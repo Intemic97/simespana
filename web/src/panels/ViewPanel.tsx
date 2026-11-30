@@ -1,6 +1,5 @@
-import { Map as MapIcon, Network, RefreshCw } from 'lucide-react'
 import { COLOR_MODES, EDGE_TYPES, edgeColor, type ColorMode, type Theme } from '../colors'
-import type { LayoutMode, SizeMode } from '../GraphView'
+import type { SizeMode } from '../GraphView'
 import { int } from '../format'
 import { Section, Segmented } from '../ui'
 
@@ -10,8 +9,6 @@ export default function ViewPanel(p: {
   sizeMode: SizeMode; setSizeMode: (m: SizeMode) => void
   edgeTypes: Set<string>; setEdgeTypes: (s: Set<string>) => void
   edgeCounts: Map<string, number>
-  layoutMode: LayoutMode; setLayoutMode: (m: LayoutMode) => void
-  relayout: () => void; layoutRunning: boolean
   showMap: boolean; setShowMap: (v: boolean) => void
 }) {
   const toggle = (k: string) => {
@@ -33,7 +30,7 @@ export default function ViewPanel(p: {
       </Section>
       <Section title="Tamaño de las personas">
         <Segmented value={p.sizeMode} onChange={p.setSizeMode} options={[
-          { key: 'uniforme', label: 'Uniforme' }, { key: 'saldo', label: 'Riqueza' }, { key: 'conexiones', label: 'Conexiones' }]} />
+          { key: 'uniforme', label: 'Uniforme' }, { key: 'saldo', label: 'Riqueza' }, { key: 'seguidores', label: 'Seguidores' }, { key: 'conexiones', label: 'Conexiones' }]} />
         <p className="hint">Las empresas y los empleadores públicos se dibujan como anillos, con tamaño según su plantilla.</p>
       </Section>
       <Section title="Relaciones visibles">
@@ -49,25 +46,12 @@ export default function ViewPanel(p: {
         </div>
         <p className="hint">Al seleccionar un nodo, sus relaciones se colorean por tipo.</p>
       </Section>
-      <Section title="Disposición">
-        <Segmented value={p.layoutMode} onChange={p.setLayoutMode} options={[
-          { key: 'red', label: 'Red social' }, { key: 'mapa', label: 'Mapa de España' }]} />
-        <p className="hint">
-          {p.layoutMode === 'red'
-            ? <><Network size={12} /> Fuerzas (ForceAtlas2): quienes están conectados quedan cerca. Parte de la posición geográfica.</>
-            : <><MapIcon size={12} /> Cada persona dentro de su comunidad autónoma, sin fuerzas.</>}
-        </p>
-        {p.layoutMode === 'mapa' && (
-          <label className="check">
-            <input type="checkbox" checked={p.showMap} onChange={e => p.setShowMap(e.target.checked)} />
-            <span className="grow">Mostrar contornos y nombres de las comunidades</span>
-          </label>
-        )}
-        {p.layoutMode === 'red' && (
-          <button className="btn" onClick={p.relayout} disabled={p.layoutRunning}>
-            <RefreshCw size={14} className={p.layoutRunning ? 'spin' : ''} /> {p.layoutRunning ? 'Organizando…' : 'Reorganizar'}
-          </button>
-        )}
+      <Section title="Mapa">
+        <label className="check">
+          <input type="checkbox" checked={p.showMap} onChange={e => p.setShowMap(e.target.checked)} />
+          <span className="grow">Mostrar contornos y nombres de las comunidades</span>
+        </label>
+        <p className="hint">Cada persona y empresa se sitúa dentro de su comunidad autónoma.</p>
       </Section>
     </div>
   )

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Fiscal, type GNode, type GraphData, type Metrics, type RunInfo } from './api'
 import { makeScale, type ColorMode, type Theme } from './colors'
 import { SECTOR, SITUACION, eurShort, int, label } from './format'
-import GraphView, { zoom, type LayoutMode, type SizeMode } from './GraphView'
+import GraphView, { zoom, type SizeMode } from './GraphView'
 import Legend from './Legend'
 import Timeline from './Timeline'
 import { MinistryPanel, FirmPanel } from './panels/OrgPanels'
@@ -40,10 +40,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('detalle')
   const [colorMode, setColorMode] = useState<ColorMode>('situacion')
   const [sizeMode, setSizeMode] = useState<SizeMode>('uniforme')
-  const [edgeTypes, setEdgeTypes] = useState<Set<string>>(new Set(['trabajo', 'familia', 'amistad', 'alquiler', 'propiedad']))
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('mapa')
-  const [layoutNonce, setLayoutNonce] = useState(0)
-  const [layoutRunning, setLayoutRunning] = useState(false)
+  const [edgeTypes, setEdgeTypes] = useState<Set<string>>(new Set(['trabajo', 'familia', 'amistad', 'alquiler', 'propiedad', 'red_social']))
+  const [resetKey, setResetKey] = useState(0)
   const [query, setQuery] = useState('')
   const [mouse, setMouse] = useState({ x: 0, y: 0 })
   const [showMap, setShowMap] = useState(true)
@@ -78,7 +76,7 @@ export default function App() {
     const keep = first.current
     first.current = false
     if (!keep) setSelected(null)
-    setLayoutNonce(n => n + 1)
+    setResetKey(n => n + 1)
     setPlaying(false); setMes(null); setDomain(null)
     api.graph(run).then(g => {
       cache.current.set(`${run}|${g.mes}`, g)
@@ -210,13 +208,12 @@ export default function App() {
           {!data && !error && <div className="center"><Loading /></div>}
           {data && (
             <GraphView data={data} theme={theme} colorOf={colorOf} sizeMode={sizeMode} edgeTypes={edgeTypes}
-              layoutMode={layoutMode} layoutNonce={layoutNonce} showMap={showMap} hoodDepth={hoodDepth} onHoodSize={setHoodSize} selected={selected} spotlight={spotlight}
-              onSelect={select} onHover={setHovered} onLayoutRunning={setLayoutRunning} />
+              resetKey={resetKey} showMap={showMap} hoodDepth={hoodDepth} onHoodSize={setHoodSize} selected={selected} spotlight={spotlight}
+              onSelect={select} onHover={setHovered} />
           )}
           {data && (
             <div className="overlay-top">
               <span className="pill">{int(data.nodes.length)} nodos · {int(data.edges.length)} relaciones</span>
-              {layoutRunning && <span className="pill live"><i />organizando la red…</span>}
             </div>
           )}
           {data && <Legend legend={scale.legend} counts={legendCounts} onSpot={spot} />}
@@ -236,7 +233,7 @@ export default function App() {
               {hoodDepth > 0 && <span className="muted tiny">{int(hoodSize)} nodos</span>}
             </div>
           )}
-          {layoutMode === 'mapa' && data && (
+          {data && (
             <button className={`map-toggle card ${showMap ? 'on' : ''}`} onClick={() => setShowMap(v => !v)} title="Mostrar u ocultar el mapa de comunidades">
               <MapIcon size={14} /> Mapa {showMap ? 'visible' : 'oculto'}
             </button>
@@ -250,7 +247,7 @@ export default function App() {
             <div className="tooltip card" style={{ left: mouse.x + 14, top: mouse.y + 14 }}>
               <b>{hovered.nombre}</b>
               {hovered.tipo === 'persona' ? (
-                <span className="muted">{hovered.edad} años · {hovered.region}<br />{label(SITUACION, hovered.situacion)} · {eurShort(hovered.saldo ?? 0)}</span>
+                <span className="muted">{hovered.edad} años · {hovered.region}<br />{label(SITUACION, hovered.situacion)} · {eurShort(hovered.saldo ?? 0)}{(hovered.seguidores ?? 0) > 0 && <><br />{int(hovered.seguidores!)} seguidores</>}</span>
               ) : hovered.tipo === 'empresa' ? (
                 <span className="muted">{label(SECTOR, hovered.sector)} · {hovered.region}<br />{int(hovered.empleados ?? 0)} empleados</span>
               ) : (
@@ -270,8 +267,7 @@ export default function App() {
           <div className="panel-body"><ErrorBoundary resetKey={`${tab}|${selected}|${run}`}>
             {tab === 'vista' ? (
               <ViewPanel theme={theme} colorMode={colorMode} setColorMode={setColorMode} sizeMode={sizeMode} setSizeMode={setSizeMode}
-                edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts} layoutMode={layoutMode}
-                setLayoutMode={setLayoutMode} relayout={() => setLayoutNonce(n => n + 1)} layoutRunning={layoutRunning}
+                edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts}
                 showMap={showMap} setShowMap={setShowMap} />
             ) : !selected ? (
               <RunSummary run={runInfo} metrics={metrics} data={data} mes={mes ?? undefined} fiscal={fiscal} onSpot={spot} />

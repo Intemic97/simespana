@@ -125,10 +125,20 @@ def create_app(runs_dir: str | Path = "runs") -> FastAPI:
             node_ids.add(key)
         edges = [e for e in edges if e["t"] in node_ids]
 
+        followers: dict[str, int] = {}
+        following: dict[str, int] = {}
         for r in db.execute("SELECT a, b, kind FROM relations WHERE since_month <= ?", (m,)):
             if r["a"] in person_ids and r["b"] in person_ids and r["a"] != r["b"]:
-                kind = "alquiler" if r["kind"] == "inquilino_de" else r["kind"]
-                edges.append({"s": f"P{r['a']}", "t": f"P{r['b']}", "tipo": kind})
+                kind = {"inquilino_de": "alquiler", "sigue_a": "red_social"}.get(r["kind"], r["kind"])
+                a, b = f"P{r['a']}", f"P{r['b']}"
+                edges.append({"s": a, "t": b, "tipo": kind})   # red social: s sigue a t
+                if kind == "red_social":
+                    following[a] = following.get(a, 0) + 1
+                    followers[b] = followers.get(b, 0) + 1
+        for n in nodes:
+            if n["tipo"] == "persona":
+                n["seguidores"] = followers.get(n["id"], 0)
+                n["siguiendo"] = following.get(n["id"], 0)
         db.close()
         return {"mes": m, "meses": last + 1, "nodes": nodes, "edges": edges}
 
@@ -152,7 +162,10 @@ def create_app(runs_dir: str | Path = "runs") -> FastAPI:
         for r in db.execute("SELECT a, b, kind, since_month FROM relations "
                             "WHERE (a = ? OR b = ?) AND kind <> 'inquilino_de'", (pid, pid)):
             other = r["b"] if r["a"] == pid else r["a"]
-            rels.append({"id": f"P{other}", "nombre": names(f"P{other}"), "tipo": r["kind"],
+            kind = r["kind"]
+            if kind == "sigue_a":   # dirigida: a sigue a b
+                kind = "sigue_a" if r["a"] == pid else "seguidor"
+            rels.append({"id": f"P{other}", "nombre": names(f"P{other}"), "tipo": kind,
                          "desde": r["since_month"]})
         # alquiler: la dirección sale de los pagos (inquilino → casero)
         landlords, tenants = set(), set()

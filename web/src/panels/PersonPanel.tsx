@@ -64,6 +64,7 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes, fisc
   const [d, setD] = useState<PersonDetail | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [showAllFlows, setShowAllFlows] = useState(false)
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set())
   useEffect(() => {
     let live = true
     setD(null); setErr(null); setShowAllFlows(false)
@@ -71,11 +72,17 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes, fisc
     return () => { live = false }
   }, [run, id])
 
+  const ORDER = ['trabaja_en', 'propietario_de', 'familia', 'amistad', 'casero', 'inquilino', 'sigue_a', 'seguidor']
   const groups = useMemo(() => {
     const g = new Map<string, PersonDetail['relaciones']>()
     for (const r of d?.relaciones ?? []) g.set(r.tipo, [...(g.get(r.tipo) ?? []), r])
-    return [...g.entries()]
+    return [...g.entries()].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d])
+  const social = useMemo(() => ({
+    siguiendo: d?.relaciones.filter(r => r.tipo === 'sigue_a').length ?? 0,
+    seguidores: d?.relaciones.filter(r => r.tipo === 'seguidor').length ?? 0,
+  }), [d])
 
   if (err) return <div className="empty">No se pudo cargar la persona: {err}</div>
   if (!d) return <Loading />
@@ -139,6 +146,8 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes, fisc
           <dt>Estudios</dt><dd>{label(ESTUDIOS, d.estudios)}</dd>
           <dt>Jornada</dt><dd>{d.jornada_horas} h/semana · turno {d.turno}</dd>
           <dt>Vivienda</dt><dd>{label(VIVIENDA, d.vivienda)}</dd>
+          <dt>Red social</dt><dd>{social.siguiendo + social.seguidores === 0 ? <span className="muted">Sin cuenta</span>
+            : <>sigue a <b>{int(social.siguiendo)}</b> · <b>{int(social.seguidores)}</b> seguidores</>}</dd>
           <dt>Empleador</dt><dd><EntityLink id={cur.empleador} name={d.relaciones.find(r => r.tipo === 'trabaja_en')?.nombre ?? null} onSelect={onSelect} />
             {d.companeros > 0 && <span className="muted"> · {d.companeros} compañeros</span>}</dd>
           {cur.salario_bruto > 0 && <><dt>Salario bruto</dt><dd>{eur(cur.salario_bruto)} / mes</dd></>}
@@ -149,8 +158,10 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes, fisc
         {groups.length === 0 && <div className="muted">Sin relaciones registradas.</div>}
         {groups.map(([tipo, rs]) => (
           <div key={tipo} className="rel-group">
-            <div className="rel-title">{label(RELACION, tipo)}</div>
-            <div className="links">{rs.map(r => <EntityLink key={r.id + tipo} id={r.id} name={r.nombre} onSelect={onSelect} />)}</div>
+            <div className="rel-title">{label(RELACION, tipo)} <span className="muted">· {rs.length}</span></div>
+            <div className="links">{(openGroups.has(tipo) ? rs : rs.slice(0, 18)).map(r => <EntityLink key={r.id + tipo} id={r.id} name={r.nombre} onSelect={onSelect} />)}</div>
+            {rs.length > 18 && <button className="link-btn" onClick={() => setOpenGroups(g => { const n = new Set(g); if (n.has(tipo)) n.delete(tipo); else n.add(tipo); return n })}>
+              {openGroups.has(tipo) ? 'Ver menos' : `Ver los ${rs.length}`}</button>}
           </div>
         ))}
       </Section>

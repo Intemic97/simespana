@@ -61,6 +61,10 @@ src/simespana/
   report.py      informe HTML comparativo (plotly) e historial de una persona
   cli.py         comandos: ejecutar, comparar, persona, buscar, servir
   names.py       nombres sintéticos deterministas por (semilla, id): no tocan el RNG
+  social.py      red social genérica (seguidores, dirigida): uso según edad, afinidad por intereses,
+                 edad y región, popularidad de cola larga; RNG propio → no altera la economía
+                 (test_social_network_does_not_change_economy). En `relations`: kind `sigue_a`,
+                 a = seguidor, b = seguido. NO va en `Economy.links` (lo usa la economía).
   api.py         API FastAPI de solo lectura sobre runs/*.db (grafo, fichas, métricas, fiscal)
   fiscal.py      qué paga y recibe cada persona del Estado, mes a mes, reconstruido del ledger
                  (IRPF y cotizaciones del detalle de la nómina, IVA con el tipo efectivo del mes);
@@ -95,8 +99,9 @@ uv run simespana servir --runs runs          # http://127.0.0.1:8000 (API + web 
 cd web && npm run dev                        # desarrollo: http://localhost:5173, /api → :8000
 ```
 
-Grafo de la interfaz: nodos = personas (círculos), empresas y empleadores públicos (anillos);
-aristas = trabajo, familia, amistad, alquiler (inquilino–casero) y propiedad de empresa. La
+Grafo de la interfaz (solo disposición geográfica; la de fuerzas se eliminó): nodos = personas
+(círculos), empresas y empleadores públicos (anillos); aristas = trabajo, familia, amistad,
+alquiler (inquilino–casero), propiedad de empresa y red social (sigue a). La
 dirección inquilino → casero se deduce de las transacciones `alquiler`, porque `add_relation`
 guarda las parejas ordenadas por id. Se usa sigma **3** a propósito: la 4 cambió la API.
 
@@ -132,8 +137,8 @@ el asterisco de significación del informe.
 4. ⏳ **Siguiente propuesto:** Fase 3: creencias e ideología por agente (vector numérico) más reacciones con LLM ante
    eventos y encuestas mensuales (satisfacción, intención de voto). Calibrar la distribución
    inicial con datos del CIS.
-5. ⏳ Fase 4: red social (publicaciones y vídeos, seguidores con homofilia, difusión, cámaras de
-   eco). Modelos clásicos de opinión (DeGroot, *bounded confidence*) para toda la población y un
+5. ⏳ Fase 4: red social. ✅ Ya existe el grafo de seguidores (social.py). Falta: publicaciones y
+   vídeos, difusión, cámaras de eco. Modelos clásicos de opinión (DeGroot, *bounded confidence*) para toda la población y un
    LLM para los agentes "con voz". Se puede valorar OASIS (camel-ai).
 6. ⏳ Fase 5: interfaz web.
    - ✅ Hito 1: grafo (mapa de España o red de fuerzas), colorear por variable, ficha de persona,
@@ -145,6 +150,8 @@ el asterisco de significación del informe.
    - ✅ Hito 2b: modo vecindario (1–2 saltos), cuentas del Estado (deuda, recaudación por impuesto,
      gasto por partida), quién paga por tramo de ingresos, e impuestos de cada persona en su ficha
      y en sus flujos de dinero.
+   - ✅ Red social genérica (≈15.000 seguimientos con 2.000 agentes; ~70 % usa redes), colorear y
+     dimensionar por seguidores; el vecindario solo muestra aristas entre niveles consecutivos.
    - ⏳ Pendiente: filtros por región, mapa coropleta por CCAA.
    - ⏳ Hito 3: panel de escenarios (editor de acciones, lanzar simulaciones con N semillas).
    - ⏳ Hito 4 (con la fase 3): colorear por ideología y ver la evolución de las creencias.

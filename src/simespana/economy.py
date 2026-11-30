@@ -54,10 +54,11 @@ def irpf_annual(gross_annual: float, params: C.Params, ss_rate: float = 0.0) -> 
 class Economy:
     def __init__(self, persons: list[Person], firms: list[Firm], gov: Government,
                  params: C.Params, ledger: Ledger, seed: int,
-                 relations: list[tuple[int, int, str]] | None = None):
+                 relations: list[tuple[int, int, str]] | None = None, social=None):
         self.persons, self.firms, self.gov = persons, firms, gov
         self.params, self.ledger = params, ledger
         self.rng = np.random.default_rng(seed + 1_000_003)
+        self.social = social     # SocialNetwork (con su propio RNG: no altera la economía)
         self.price_index = 1.0
         self.month = 0
         self.initial_population = len(persons)
@@ -228,6 +229,9 @@ class Economy:
                     self.ledger.transfer(self.month, "ayuda_familiar", parent, p, start_money)
             self.ledger.event(self.month, "mayoria_de_edad", p.account, None,
                               {"situacion": p.status})
+            if self.social is not None:
+                self.ledger.db.executemany("INSERT INTO relations VALUES (?,?,?,?)", [
+                    (a, b, "sigue_a", self.month) for a, b in self.social.add_adult(p, self.persons)])
 
     def demographics(self) -> None:
         for p in self.persons:
