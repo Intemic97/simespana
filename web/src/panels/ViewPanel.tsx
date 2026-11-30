@@ -44,7 +44,7 @@ export default function ViewPanel(p: {
             </label>
           ))}
         </div>
-        <p className="hint">Al seleccionar un nodo, sus relaciones se colorean por tipo.</p>
+        <p className="hint">Controlan la vista general. Al seleccionar un nodo se ven sus relaciones coloreadas por tipo: solo las marcadas o, si no hay ninguna marcada, todas.</p>
       </Section>
       <Section title="Mapa">
         <label className="check">

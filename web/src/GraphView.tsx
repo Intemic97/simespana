@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Sigma from 'sigma'
 import type { NodeDisplayData, EdgeDisplayData } from 'sigma/types'
 import type { GEdge, GNode, GraphData } from './api'
-import { edgeColor, INK, type Theme } from './colors'
+import { EDGE_TYPES, edgeColor, INK, type Theme } from './colors'
 import { geoPosition, REGION_GEO } from './geo'
 
 export type SizeMode = 'uniforme' | 'saldo' | 'conexiones' | 'seguidores'
@@ -32,6 +32,10 @@ interface Props {
 type NodeAttrs = { x: number; y: number; size: number; color: string; label: string; type: string; node: GNode; ring: string }
 type EdgeAttrs = { tipo: GEdge['tipo']; color: string; size: number }
 
+
+const ALL_EDGE_TYPES = new Set(EDGE_TYPES.map(e => e.key as string))
+/** relaciones que se muestran al seleccionar un nodo: las marcadas o, si no hay ninguna, todas */
+const focusTypes = (checked: Set<string>) => (checked.size ? checked : ALL_EDGE_TYPES)
 
 function baseSize(n: GNode, mode: SizeMode, degree: number, maxSaldo: number): number {
   if (n.tipo === 'empresa') return 3.5 + 1.6 * Math.sqrt(n.empleados ?? 0)
@@ -95,7 +99,7 @@ export default function GraphView(p: Props) {
       if (!focus || !graph.hasNode(focus)) return null
       const s = new Set<string>([focus])
       graph.forEachEdge(focus, (_e, a, src, tgt) => {
-        if (props.current.edgeTypes.has(a.tipo)) { s.add(src); s.add(tgt) }
+        if (focusTypes(props.current.edgeTypes).has(a.tipo)) { s.add(src); s.add(tgt) }
       })
       return s
     }
@@ -120,7 +124,7 @@ export default function GraphView(p: Props) {
             const next: string[] = []
             for (const n of frontier) {
               graph.forEachEdge(n, (_e, a, s1, t1) => {
-                if (!edgeTypes.has(a.tipo)) return
+                if (!focusTypes(edgeTypes).has(a.tipo)) return
                 const o = s1 === n ? t1 : s1
                 if (!hoodCache!.has(o)) { hoodCache!.add(o); hoodDist.set(o, d + 1); next.push(o) }
               })
@@ -167,8 +171,9 @@ export default function GraphView(p: Props) {
 
     function reduceEdge(key: string, a: EdgeAttrs): Partial<EdgeDisplayData> {
       const { theme, edgeTypes } = props.current
-      if (!edgeTypes.has(a.tipo)) return { hidden: true }
       const hood = currentHood()
+      const anyFocus = hood || hovered.current || props.current.selected
+      if (!(anyFocus ? focusTypes(edgeTypes) : edgeTypes).has(a.tipo)) return { hidden: true }
       if (hood) {
         const [s1, t1] = graph.extremities(key)
         if (!hood.has(s1) || !hood.has(t1)) return { hidden: true }
@@ -361,7 +366,7 @@ const SPAIN_BBOX = (() => {
 /** Encuadra un nodo junto con sus vecinos visibles. */
 function frameNode(sigma: Sigma<NodeAttrs, EdgeAttrs>, graph: Graph<NodeAttrs, EdgeAttrs>, id: string, edgeTypes: Set<string>) {
   const ids = [id]
-  graph.forEachEdge(id, (_e, a, s, t) => { if (edgeTypes.has(a.tipo)) ids.push(s === id ? t : s) })
+  graph.forEachEdge(id, (_e, a, s, t) => { if (focusTypes(edgeTypes).has(a.tipo)) ids.push(s === id ? t : s) })
   frameIds(sigma, ids)
 }
 

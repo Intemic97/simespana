@@ -40,7 +40,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('detalle')
   const [colorMode, setColorMode] = useState<ColorMode>('situacion')
   const [sizeMode, setSizeMode] = useState<SizeMode>('uniforme')
-  const [edgeTypes, setEdgeTypes] = useState<Set<string>>(new Set(['trabajo', 'familia', 'amistad', 'alquiler', 'propiedad', 'red_social']))
+  const [edgeTypes, setEdgeTypes] = useState<Set<string>>(new Set())
   const [resetKey, setResetKey] = useState(0)
   const [query, setQuery] = useState('')
   const [mouse, setMouse] = useState({ x: 0, y: 0 })
