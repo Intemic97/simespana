@@ -1,9 +1,12 @@
 """Línea de comandos.
 
   simespana ejecutar  --escenario scenarios/subida_irpf.json --salida runs/irpf.db
+  simespana ejecutar  --escenario scenarios/subida_irpf.json --semillas 10 --salida runs/irpf.db
+                      (→ runs/irpf_s42.db … runs/irpf_s51.db)
   simespana comparar  runs/base.db runs/irpf.db --salida informes/comparativa.html
   simespana persona   runs/base.db 123
   simespana buscar    runs/base.db --situacion parado --region Madrid
+  simespana servir    --runs runs   (API + interfaz web en http://localhost:8000)
 """
 from __future__ import annotations
 
@@ -22,11 +25,14 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--escenario", help="JSON de escenario (por defecto: base sin cambios)")
     r.add_argument("--personas", type=int, default=2000)
     r.add_argument("--meses", type=int, default=48)
-    r.add_argument("--semilla", type=int, default=42)
+    r.add_argument("--semilla", type=int, default=42, help="semilla (o primera semilla)")
+    r.add_argument("--semillas", type=int, default=1,
+                   help="nº de semillas consecutivas; >1 genera <salida>_s<semilla>.db")
+    r.add_argument("--procesos", type=int, default=None, help="procesos en paralelo")
     r.add_argument("--salida", required=True, help="fichero SQLite de resultados")
 
     c = sub.add_parser("comparar", help="informe HTML comparando simulaciones")
-    c.add_argument("dbs", nargs="+")
+    c.add_argument("dbs", nargs="+", help="las .db del mismo escenario se agrupan como semillas")
     c.add_argument("--salida", default="informes/comparativa.html")
 
     p = sub.add_parser("persona", help="historial completo de una persona")
@@ -40,15 +46,32 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--region")
     b.add_argument("--limite", type=int, default=15)
 
+    s = sub.add_parser("servir", help="API y interfaz web para explorar las ejecuciones")
+    s.add_argument("--runs", default="runs", help="directorio con las .db")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--puerto", type=int, default=8000)
+
     a = ap.parse_args(argv)
     if a.cmd == "ejecutar":
         sc = policy.Scenario.load(a.escenario)
-        print(f"Escenario: {sc.nombre} · {a.personas} personas · {a.meses} meses · semilla {a.semilla}")
-        simulation.run(sc, a.personas, a.meses, a.semilla, a.salida)
+        if a.semillas > 1:
+            seeds = list(range(a.semilla, a.semilla + a.semillas))
+            print(f"Escenario: {sc.nombre} · {a.personas} personas · {a.meses} meses · "
+                  f"semillas {seeds[0]}–{seeds[-1]}")
+            simulation.run_many(sc, seeds, a.salida, a.personas, a.meses, a.procesos)
+        else:
+            print(f"Escenario: {sc.nombre} · {a.personas} personas · {a.meses} meses · "
+                  f"semilla {a.semilla}")
+            simulation.run(sc, a.personas, a.meses, a.semilla, a.salida)
     elif a.cmd == "comparar":
         print(f"Informe: {report.compare_html(a.dbs, a.salida)}")
     elif a.cmd == "persona":
         report.print_person(a.db, a.id, a.transacciones)
+    elif a.cmd == "servir":
+        import uvicorn
+
+        from .api import create_app
+        uvicorn.run(create_app(a.runs), host=a.host, port=a.puerto)
     elif a.cmd == "buscar":
         db = sqlite3.connect(a.db)
         last = db.execute("SELECT MAX(month) FROM person_month").fetchone()[0]

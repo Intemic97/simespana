@@ -97,3 +97,67 @@ def test_all_example_scenarios_valid():
     from pathlib import Path
     for f in (Path(__file__).parent.parent / "scenarios").glob("*.json"):
         policy.Scenario.load(f)
+
+
+def test_mean_ci():
+    import numpy as np
+    m, h = report.mean_ci(np.array([[1.0], [2.0], [3.0]]))
+    assert m[0] == pytest.approx(2.0)
+    assert h[0] == pytest.approx(4.303 * 1.0 / np.sqrt(3))
+    _, h1 = report.mean_ci(np.array([[5.0]]))
+    assert np.isnan(h1[0])
+
+
+def test_multi_seed_paired_report(tmp_path):
+    seeds = [11, 12, 13]
+    base = simulation.run_many(policy.Scenario(), seeds, tmp_path / "base.db", 200, 4,
+                               workers=2, verbose=False)
+    sc = policy.Scenario("Recorte", "", [
+        {"mes": 1, "tipo": "presupuesto_ministerio", "ministerio": "sanidad", "cambio_pct": -50}])
+    alt = simulation.run_many(sc, seeds, tmp_path / "alt.db", 200, 4, workers=2, verbose=False)
+    assert [p.name for p in base] == ["base_s11.db", "base_s12.db", "base_s13.db"]
+    groups = report.group_runs(base + alt)
+    assert [g["semillas"] for g in groups] == [seeds, seeds]
+    # misma semilla y sin cambios hasta el mes 1 → diferencia emparejada exactamente 0 en el mes 0
+    d, paired = report.diff_samples(groups[1], groups[0], "tasa_paro")
+    assert paired and d.shape == (3, 4) and (d[:, 0] == 0).all()
+    # el recorte reduce el empleo público con certeza
+    m, h, n, paired = report.diff_ci(groups[1], groups[0], "empleo_publico", tail=True)
+    assert paired and n == 3 and m < 0
+    html_ = report.compare_html(base + alt, tmp_path / "c.html").read_text(encoding="utf-8")
+    assert "IC 95" in html_ and "Diferencia con" in html_
+
+
+def test_names_are_deterministic():
+    from simespana.names import firm_name, person_name
+    assert person_name(42, 7, "mujer") == person_name(42, 7, "mujer")
+    assert person_name(42, 7, "mujer") != person_name(43, 7, "mujer")
+    assert len(person_name(42, 7, "hombre").split()) >= 3
+    assert firm_name(42, 3, "hosteleria").endswith(("S.L.", "S.A.", "S.Coop."))
+
+
+def test_api(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from simespana.api import create_app
+    simulation.run(policy.Scenario(), 300, 4, seed=5, db_path=tmp_path / "sub" / "r.db",
+                   verbose=False)
+    c = TestClient(create_app(tmp_path))
+    runs = c.get("/api/runs").json()
+    assert [r["id"] for r in runs] == ["sub/r.db"]
+    g = c.get("/api/graph", params={"run": "sub/r.db", "mes": 2}).json()
+    ids = {n["id"] for n in g["nodes"]}
+    assert g["mes"] == 2 and {n["tipo"] for n in g["nodes"]} >= {"persona", "empresa"}
+    assert all(e["s"] in ids and e["t"] in ids for e in g["edges"])
+    assert {"trabajo", "amistad"} <= {e["tipo"] for e in g["edges"]}
+    worker = next(e for e in g["edges"] if e["tipo"] == "trabajo")
+    p = c.get(f"/api/person/{worker['s'][1:]}", params={"run": "sub/r.db"}).json()
+    assert p["nombre"] and len(p["serie"]) == 4
+    assert any(f["tipo"] == "nomina" for f in p["flujos"])
+    if worker["t"].startswith("F"):
+        f = c.get(f"/api/firm/{worker['t'][1:]}", params={"run": "sub/r.db"}).json()
+    else:
+        f = c.get(f"/api/ministry/{worker['t'][4:]}", params={"run": "sub/r.db"}).json()
+    assert any(s["id"] == worker["s"] for s in f["plantilla"])
+    assert len(c.get("/api/metrics", params={"run": "sub/r.db"}).json()) == 4
+    assert c.get("/api/graph", params={"run": "../etc/passwd.db"}).status_code == 404

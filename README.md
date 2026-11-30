@@ -32,6 +32,43 @@ uv run pytest
 Opciones de `ejecutar`: `--personas 2000`, `--meses 48`, `--semilla 42`. Si comparas escenarios
 **con la misma semilla**, todos parten de la misma población inicial.
 
+### Varias semillas e intervalos de confianza
+
+Con una sola semilla, una diferencia pequeña entre escenarios puede ser ruido. `--semillas N`
+ejecuta N semillas consecutivas en paralelo, empezando en `--semilla`, y guarda una `.db` por
+semilla:
+
+```bash
+for s in base subida_irpf austeridad expansion; do
+  uv run simespana ejecutar --escenario scenarios/$s.json --semillas 10 --salida runs/multi/$s.db
+done
+uv run simespana comparar runs/multi/base_s*.db runs/multi/austeridad_s*.db \
+    --salida informes/comparativa.html
+```
+
+`comparar` agrupa las ejecuciones por escenario y muestra:
+
+- la media entre semillas con una banda de **IC 95 %**;
+- la **diferencia con el primer escenario, emparejada por semilla**. Cada pareja parte de la misma
+  población, así que el intervalo es de 2 a 4 veces más estrecho que sin emparejar;
+- una tabla con la media de los últimos 12 meses, donde `*` marca las diferencias cuyo IC 95 % no
+  incluye el cero.
+
+## Interfaz web
+
+```bash
+cd web && npm install && npm run build && cd ..
+uv run simespana servir --runs runs     # abre http://127.0.0.1:8000
+```
+
+A la izquierda está el grafo de la población: personas, empresas y empleadores públicos,
+unidos por relaciones de trabajo, familia, amistad, alquiler y propiedad. Se puede ver sobre el
+mapa de España o como red de fuerzas. En la pestaña **Vista** se elige la variable que da color
+a los nodos: situación laboral, riqueza, renta, edad, comunidad autónoma, estudios, vivienda o
+sexo. Al hacer clic en un nodo, el panel derecho muestra su ficha: perfil, gustos, evolución del
+saldo, relaciones, flujos de dinero por contraparte e historial de eventos. Para desarrollar la
+interfaz: `cd web && npm run dev`, con la API en marcha.
+
 ## Qué se modela
 
 | Bloque | Detalle |

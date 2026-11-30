@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from . import config as C
@@ -66,3 +68,35 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
         print(f"  completado en {time.time() - t0:.1f}s → {ledger.path}")
     ledger.close()
     return eco
+
+
+def seed_path(out: str | Path, seed: int) -> Path:
+    """runs/base.db + semilla 43 → runs/base_s43.db"""
+    out = Path(out)
+    return out.with_name(f"{out.stem}_s{seed}{out.suffix or '.db'}")
+
+
+def _run_one(args: tuple) -> tuple[int, str, float]:
+    scenario, n_persons, months, seed, path = args
+    t0 = time.time()
+    run(scenario, n_persons, months, seed, path, verbose=False)
+    return seed, str(path), time.time() - t0
+
+
+def run_many(scenario: policy.Scenario, seeds: list[int], out: str | Path,
+             n_persons: int = 2000, months: int = 48, workers: int | None = None,
+             verbose: bool = True) -> list[Path]:
+    """Ejecuta el mismo escenario con varias semillas en paralelo (un .db por semilla).
+
+    Con las mismas semillas en todos los escenarios, cada pareja (escenario, base) parte
+    de la misma población, y el informe puede comparar diferencias emparejadas.
+    """
+    jobs = [(scenario, n_persons, months, s, seed_path(out, s)) for s in seeds]
+    workers = workers or min(len(jobs), os.cpu_count() or 1)
+    paths = []
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for seed, path, dt in ex.map(_run_one, jobs):
+            paths.append(Path(path))
+            if verbose:
+                print(f"  semilla {seed:>4} completada en {dt:.1f}s → {path}")
+    return paths

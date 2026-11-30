@@ -59,9 +59,15 @@ src/simespana/
   metrics.py     indicadores agregados mensuales
   simulation.py  bucle principal (run)
   report.py      informe HTML comparativo (plotly) e historial de una persona
-  cli.py         comandos: ejecutar, comparar, persona, buscar
+  cli.py         comandos: ejecutar, comparar, persona, buscar, servir
+  names.py       nombres sintéticos deterministas por (semilla, id): no tocan el RNG
+  api.py         API FastAPI de solo lectura sobre runs/*.db (grafo, fichas, métricas)
 scenarios/       base, subida_irpf, austeridad, expansion
 tests/
+web/             interfaz: React + Vite + TypeScript + sigma.js 3 (WebGL) + graphology
+  src/GraphView.tsx    canvas del grafo (reducers de sigma, ForceAtlas2 en worker, encuadre)
+  src/colors.ts        modos de color; paleta categórica validada (orden fijo, no reordenar)
+  src/panels/          fichas de persona, empresa y empleador público; resumen; vista
 ```
 
 Cuentas en el ledger: `P<id>` = persona, `F<id>` = empresa, `GOV` = Estado,
@@ -74,16 +80,36 @@ uv sync
 uv run pytest
 uv run simespana ejecutar --escenario scenarios/austeridad.json --salida runs/austeridad.db
 uv run simespana comparar runs/base.db runs/austeridad.db --salida informes/comparativa.html
+# varias semillas (en paralelo): genera runs/multi/base_s42.db … base_s51.db
+uv run simespana ejecutar --escenario scenarios/base.json --semillas 10 --salida runs/multi/base.db
+uv run simespana comparar runs/multi/base_s*.db runs/multi/austeridad_s*.db --salida informes/c.html
 uv run simespana buscar runs/base.db --situacion parado --region Madrid
 uv run simespana persona runs/base.db 123
+
+# interfaz web (hito 1 de la fase 5)
+cd web && npm install && npm run build && cd ..
+uv run simespana servir --runs runs          # http://127.0.0.1:8000 (API + web compilada)
+cd web && npm run dev                        # desarrollo: http://localhost:5173, /api → :8000
 ```
 
-Rendimiento de referencia: 2.000 personas × 48 meses ≈ 8 s y unos 75 MB de SQLite.
+Grafo de la interfaz: nodos = personas (círculos), empresas y empleadores públicos (anillos);
+aristas = trabajo, familia, amistad, alquiler (inquilino–casero) y propiedad de empresa. La
+dirección inquilino → casero se deduce de las transacciones `alquiler`, porque `add_relation`
+guarda las parejas ordenadas por id. Se usa sigma **3** a propósito: la 4 cambió la API.
+
+Rendimiento de referencia: 2.000 personas × 48 meses ≈ 8 s y unos 75 MB de SQLite. Con
+`--semillas 10` en paralelo: ≈ 22 s por escenario y ≈ 800 MB.
+
+`comparar` agrupa las `.db` por nombre de escenario (meta `escenario`); el primer escenario es la
+referencia. La tabla usa la media de los últimos 12 meses de cada semilla, con IC 95 % (t de
+Student). Las diferencias se **emparejan por semilla** (misma población inicial), así que hay que
+usar las mismas semillas en todos los escenarios.
 
 ## Estado actual de la calibración
 
-Escenario base, media de los últimos 12 meses con semilla 42: paro ≈ 10 %, déficit ≈ 2 % del
-PIB, deuda ≈ 106 %, Gini de riqueza ≈ 0,57. El PIB sale bajo (~790 mm €) porque solo incluye
+Escenario base, media de los últimos 12 meses y de las semillas 42–51 (± IC 95 %): paro ≈ 7,1 %
+± 1,7 (la semilla 42 da ≈ 10 %, de las altas), déficit ≈ 2,3 % del PIB, deuda ≈ 105 %, Gini de
+riqueza ≈ 0,57. El paro varía mucho entre semillas (desviación típica ≈ 2,4 puntos). El PIB sale bajo (~790 mm €) porque solo incluye
 consumo de los hogares y gasto público. Los parámetros más sensibles para el paro son
 `MEDIAN_GROSS_ANNUAL_SALARY` (25.000 € a tiempo completo, prorrateado por jornada) y los
 umbrales de contratación y despido en `Economy.firms_step` (1,25 y 0,95).
@@ -92,20 +118,30 @@ umbrales de contratación y despido en `Economy.firms_step` (1,25 y 0,95).
 
 Sin inversión, sector exterior, banca, hipotecas ni crédito. Precios exógenos (el IPC es un
 parámetro). Sin hogares ni hijos. Las CCAA solo afectan al alquiler y a la búsqueda de empleo.
-Cada escenario se ejecuta con **una sola semilla**, así que las diferencias pequeñas pueden ser ruido.
+Con una sola semilla las diferencias pequeñas pueden ser ruido: usa `--semillas` (≥ 10) y mira
+el asterisco de significación del informe.
 
 ## Hoja de ruta
 
 1. ✅ Motor económico, historial y escenarios
 2. ✅ Comparativa de políticas (informe HTML)
-3. ⏳ **Siguiente propuesto:** ejecutar varias semillas por escenario e incluir intervalos en el informe
-4. ⏳ Fase 3: creencias e ideología por agente (vector numérico) más reacciones con LLM ante
+3. ✅ Varias semillas por escenario e intervalos en el informe (diferencias emparejadas)
+4. ⏳ **Siguiente propuesto:** Fase 3: creencias e ideología por agente (vector numérico) más reacciones con LLM ante
    eventos y encuestas mensuales (satisfacción, intención de voto). Calibrar la distribución
    inicial con datos del CIS.
 5. ⏳ Fase 4: red social (publicaciones y vídeos, seguidores con homofilia, difusión, cámaras de
    eco). Modelos clásicos de opinión (DeGroot, *bounded confidence*) para toda la población y un
    LLM para los agentes "con voz". Se puede valorar OASIS (camel-ai).
-6. ⏳ Fase 5: interfaz web con la ficha de cada persona y un grafo animado en el tiempo.
+6. ⏳ Fase 5: interfaz web.
+   - ✅ Hito 1: grafo (mapa de España o red de fuerzas), colorear por variable, ficha de persona,
+     empresa y empleador público, búsqueda, tema claro/oscuro, enlace `#P123`.
+   - ✅ Hito 2a: contornos de las CCAA (activables; `web/src/data/ccaa.json`, simplificado de
+     click_that_hood) con cada persona colocada dentro de su comunidad, y barra de tiempo con
+     reproducción (`?mes=N`). El dominio de las escalas de color se fija con el primer grafo de
+     la ejecución para que el color no cambie de significado entre meses.
+   - ⏳ Hito 2b: modo vecindario a 1–2 saltos, filtros por región, mapa coropleta por CCAA.
+   - ⏳ Hito 3: panel de escenarios (editor de acciones, lanzar simulaciones con N semillas).
+   - ⏳ Hito 4 (con la fase 3): colorear por ideología y ver la evolución de las creencias.
 
 ## Riesgos a tener presentes en las fases con LLM
 
