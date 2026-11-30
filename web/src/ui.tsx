@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { Component, useRef, useState, type ReactNode } from 'react'
 
 /** Minigráfico de línea con cruceta y tooltip al pasar el ratón. */
 export function Sparkline({ values, fmt, height = 56, color = 'var(--series-1)', label, zero = false, xs, marker }: {
@@ -134,4 +134,23 @@ export function BarList({ items, fmt, color = 'var(--series-1)', onHover }: {
       ))}
     </ul>
   )
+}
+
+/** Si un panel falla, muestra el error en su sitio en lugar de dejar la página en blanco. */
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { error: Error | null; key?: string }> {
+  state = { error: null as Error | null, key: this.props.resetKey }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  static getDerivedStateFromProps(props: { resetKey?: string }, state: { error: Error | null; key?: string }) {
+    return props.resetKey !== state.key ? { error: null, key: props.resetKey } : null
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="empty">
+        <b>No se pudo mostrar este panel.</b>
+        <div className="mono tiny" style={{ margin: '8px 0' }}>{String(this.state.error.message ?? this.state.error)}</div>
+        Si acabas de actualizar el código, reinicia la API (<span className="mono">uv run simespana servir</span>) y recarga la página.
+      </div>
+    )
+  }
 }

@@ -17,6 +17,11 @@ const TAX_PARTS: { key: string; label: string; get: (t: TaxMonth) => number }[] 
 ]
 
 function TaxSection({ d, mes, fiscal, theme, he }: { d: PersonDetail; mes: number; fiscal: Fiscal | null; theme: Theme; he: boolean }) {
+  if (d.impuestos.length === 0) return (
+    <Section title="Impuestos y Estado">
+      <div className="notice">La API en marcha es de una versión anterior y no envía los impuestos. Reiníciala (<span className="mono">uv run simespana servir</span>) y recarga.</div>
+    </Section>
+  )
   const t = d.impuestos.find(x => x.mes === mes)
   const pal = CATEGORICAL[theme]
   const parts = TAX_PARTS.map((p, i) => ({ ...p, v: t ? p.get(t) : 0, color: pal[i] })).filter(p => p.v > 0.005)
@@ -62,7 +67,7 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes, fisc
   useEffect(() => {
     let live = true
     setD(null); setErr(null); setShowAllFlows(false)
-    api.person(run, id).then(r => live && setD(r)).catch(e => live && setErr(String(e)))
+    api.person(run, id).then(r => live && setD({ ...r, impuestos: r.impuestos ?? [] })).catch(e => live && setErr(String(e)))
     return () => { live = false }
   }, [run, id])
 

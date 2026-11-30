@@ -10,7 +10,7 @@ import { MinistryPanel, FirmPanel } from './panels/OrgPanels'
 import PersonPanel from './panels/PersonPanel'
 import RunSummary from './panels/RunSummary'
 import ViewPanel from './panels/ViewPanel'
-import { Loading } from './ui'
+import { ErrorBoundary, Loading } from './ui'
 
 type Tab = 'detalle' | 'vista'
 
@@ -267,7 +267,7 @@ export default function App() {
             <button disabled title="Próximamente: editor de escenarios y simulaciones"><FlaskConical size={14} />Escenarios<span className="soon">pronto</span></button>
             {selected && tab === 'detalle' && <button className="close" onClick={() => setSelected(null)} title="Cerrar ficha"><X size={15} /></button>}
           </nav>
-          <div className="panel-body">
+          <div className="panel-body"><ErrorBoundary resetKey={`${tab}|${selected}|${run}`}>
             {tab === 'vista' ? (
               <ViewPanel theme={theme} colorMode={colorMode} setColorMode={setColorMode} sizeMode={sizeMode} setSizeMode={setSizeMode}
                 edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts} layoutMode={layoutMode}
@@ -282,7 +282,7 @@ export default function App() {
             ) : (
               <MinistryPanel run={run} id={selected} onSelect={select} mes={mes ?? undefined} />
             )}
-          </div>
+          </ErrorBoundary></div>
         </aside>
       </main>
     </div>
