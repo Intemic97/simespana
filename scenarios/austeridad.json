@@ -1,0 +1,11 @@
+{
+  "nombre": "Austeridad",
+  "descripcion": "Desde el mes 12: recorte del 15 % en Sanidad y Educación, 20 % en Infraestructuras, y congelación de pensiones y salarios públicos.",
+  "acciones": [
+    {"mes": 12, "tipo": "presupuesto_ministerio", "ministerio": "sanidad", "cambio_pct": -15},
+    {"mes": 12, "tipo": "presupuesto_ministerio", "ministerio": "educacion", "cambio_pct": -15},
+    {"mes": 12, "tipo": "presupuesto_ministerio", "ministerio": "infraestructuras", "cambio_pct": -20},
+    {"mes": 12, "tipo": "pensiones_revalorizacion", "pct": 0},
+    {"mes": 12, "tipo": "salarios_publicos", "pct": 0}
+  ]
+}

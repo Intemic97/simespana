@@ -1,0 +1,128 @@
+"""Calibración aproximada de España (≈2024-2025).
+
+IMPORTANTE: son valores orientativos redondeados a partir de órdenes de magnitud
+públicos (INE, AEAT, Seguridad Social). Antes de sacar conclusiones hay que
+revisarlos y sustituirlos por series oficiales.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+
+# Población adulta (18+) que representa la muestra en conjunto.
+ADULT_POPULATION = 40_000_000
+
+# Comunidades autónomas: (peso poblacional, multiplicador del alquiler)
+REGIONS: dict[str, tuple[float, float]] = {
+    "Andalucía": (0.180, 0.80),
+    "Cataluña": (0.165, 1.35),
+    "Madrid": (0.145, 1.45),
+    "C. Valenciana": (0.110, 0.95),
+    "Galicia": (0.056, 0.70),
+    "Castilla y León": (0.050, 0.65),
+    "Canarias": (0.047, 0.95),
+    "País Vasco": (0.046, 1.20),
+    "Castilla-La Mancha": (0.043, 0.60),
+    "Murcia": (0.032, 0.70),
+    "Aragón": (0.028, 0.75),
+    "Baleares": (0.025, 1.40),
+    "Extremadura": (0.022, 0.55),
+    "Asturias": (0.021, 0.70),
+    "Navarra": (0.014, 0.90),
+    "Cantabria": (0.012, 0.80),
+    "La Rioja": (0.007, 0.70),
+    "Ceuta y Melilla": (0.003, 0.75),
+}
+
+# Pirámide de adultos: (edad_min, edad_max, peso)
+AGE_BINS = [
+    (18, 24, 0.09), (25, 34, 0.13), (35, 44, 0.16), (45, 54, 0.18),
+    (55, 64, 0.16), (65, 74, 0.13), (75, 90, 0.15),
+]
+
+# Nivel educativo: (peso, multiplicador salarial)
+EDUCATION = {"basica": (0.35, 0.80), "media": (0.23, 1.00), "superior": (0.42, 1.35)}
+
+# Sectores privados: (peso en el empleo privado, multiplicador salarial, tipo de IVA)
+SECTORS: dict[str, tuple[float, float, float]] = {
+    "alimentacion": (0.12, 0.85, 0.07),
+    "comercio": (0.18, 0.85, 0.21),
+    "hosteleria": (0.14, 0.75, 0.10),
+    "transporte": (0.10, 1.00, 0.10),
+    "servicios": (0.26, 1.15, 0.21),
+    "industria": (0.13, 1.15, 0.21),
+    "construccion": (0.07, 1.00, 0.21),
+}
+
+# Cesta de consumo de los hogares (sin vivienda, que va aparte)
+CONSUMPTION_SHARES = {
+    "alimentacion": 0.24, "comercio": 0.20, "hosteleria": 0.16,
+    "transporte": 0.14, "servicios": 0.18, "industria": 0.08,
+}
+
+# Ministerios: (peso en el empleo público, compras €/adulto/mes, sector proveedor)
+MINISTRIES: dict[str, tuple[float, float, str]] = {
+    "sanidad": (0.28, 55.0, "industria"),
+    "educacion": (0.30, 20.0, "servicios"),
+    "defensa": (0.08, 25.0, "industria"),
+    "interior": (0.14, 10.0, "servicios"),
+    "infraestructuras": (0.05, 45.0, "construccion"),
+    "otros": (0.15, 40.0, "servicios"),
+}
+
+PUBLIC_EMPLOYMENT_SHARE = 0.16      # de los ocupados
+UNEMPLOYMENT_RATE = 0.115
+YOUTH_UNEMPLOYMENT_RATE = 0.26
+RENTER_SHARE = 0.19
+LANDLORD_SHARE = 0.06               # adultos con viviendas en alquiler
+BASE_RENT = 750.0                   # €/mes, antes del multiplicador regional
+MEDIAN_GROSS_ANNUAL_SALARY = 25_000.0   # a tiempo completo; se prorratea por jornada
+MEDIAN_INITIAL_BALANCE = 6_000.0
+PERSONS_PER_FIRM = 20
+
+INTERESTS = [
+    "fútbol", "música", "viajes", "cocina", "tecnología", "política", "cine",
+    "videojuegos", "moda", "naturaleza", "lectura", "religión", "motor",
+    "fitness", "redes sociales", "economía", "toros", "arte",
+]
+SHIFTS = ["mañana", "tarde", "partido", "noche", "rotativo"]
+
+
+@dataclass
+class Params:
+    """Parámetros de política. Los escenarios los modifican durante la simulación."""
+
+    # IRPF (escala estatal + autonómica media): (límite superior anual, tipo)
+    irpf_brackets: list[tuple[float, float]] = field(default_factory=lambda: [
+        (12_450, 0.19), (20_200, 0.24), (35_200, 0.30),
+        (60_000, 0.37), (300_000, 0.45), (float("inf"), 0.47),
+    ])
+    irpf_personal_minimum: float = 5_550.0
+    irpf_work_expenses: float = 2_000.0
+    ss_employee: float = 0.0647
+    ss_employer: float = 0.31
+    ss_max_base_monthly: float = 4_909.5
+    corporate_tax: float = 0.25
+    dividend_tax: float = 0.21
+    vat_rates: dict[str, float] = field(
+        default_factory=lambda: {s: v[2] for s, v in SECTORS.items()})
+    smi_monthly: float = 16_576.0 / 12           # SMI 2025 anual / 12
+    cpi_annual: float = 0.025
+    pension_revaluation: float | None = None     # None => se revaloriza con el IPC
+    public_wage_growth: float | None = None      # None => crece con el IPC
+    min_pension_monthly: float = 750.0
+    max_pension_monthly: float = 3_267.0 * 14 / 12
+    pension_replacement: float = 0.65
+    unemployment_replacement: float = 0.65
+    unemployment_cap_monthly: float = 1_225.0
+    unemployment_months: int = 24
+    subsidy_monthly: float = 480.0
+    subsidy_months: int = 30
+    imv_monthly: float = 658.0                   # Ingreso Mínimo Vital (aprox. 1 adulto)
+    imv_wealth_threshold: float = 2_000.0
+    retirement_age: int = 67
+    ministry_budget: dict[str, float] = field(
+        default_factory=lambda: {m: 1.0 for m in MINISTRIES})
+
+    def copy(self) -> "Params":
+        return copy.deepcopy(self)

@@ -1,0 +1,68 @@
+"""Orquestación de una simulación completa."""
+from __future__ import annotations
+
+import json
+import time
+from collections import defaultdict
+from pathlib import Path
+
+from . import config as C
+from . import metrics, policy
+from .economy import Economy
+from .ledger import Ledger
+from .population import generate
+
+
+def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
+        seed: int = 42, db_path: str | Path | None = None, verbose: bool = True) -> Economy:
+    params = C.Params()
+    ledger = Ledger(db_path)
+    persons, firms, gov, relations = generate(n_persons, seed, params)
+    eco = Economy(persons, firms, gov, params, ledger, seed, relations)
+
+    db = ledger.db
+    meta = {"escenario": scenario.nombre, "descripcion": scenario.descripcion,
+            "acciones": json.dumps(scenario.acciones, ensure_ascii=False),
+            "personas": n_persons, "meses": months, "semilla": seed,
+            "poblacion_representada": C.ADULT_POPULATION}
+    db.executemany("INSERT INTO meta VALUES (?,?)", [(k, str(v)) for k, v in meta.items()])
+    db.executemany("INSERT INTO persons VALUES (?,?,?,?,?,?,?,?,?)", [
+        (p.id, round(p.age, 2), p.sex, p.region, p.education, p.hours_week, p.shift,
+         json.dumps(p.interests, ensure_ascii=False), p.tenure) for p in persons])
+    db.executemany("INSERT INTO firms VALUES (?,?,?,?,?)",
+                   [(f.id, f.sector, f.region, f.owner, 0) for f in firms])
+    db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
+                   [(a, b, k, 0) for a, b, k in relations])
+    db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
+                   [(p.id, p.landlord, "inquilino_de", 0) for p in persons if p.landlord is not None])
+
+    t0 = time.time()
+    for month in range(months):
+        eco.month = month
+        for action in scenario.actions_for(month):
+            policy.apply(action, eco)
+        start_tx = len(ledger._tx)
+        eco.step()
+        totals: dict[str, float] = defaultdict(float)
+        for row in ledger._tx[start_tx:]:
+            totals[row[1]] += row[4]
+        m = metrics.compute(eco, totals)
+        db.execute("INSERT INTO metrics VALUES (?,?)", (month, json.dumps(m, ensure_ascii=False)))
+        db.executemany("INSERT INTO person_month VALUES (?,?,?,?,?,?,?,?,?)", [
+            (month, p.id, p.status, p.employer, round(p.balance, 2), round(p.income_month, 2),
+             round(p.spending_month, 2), round(p.gross_salary, 2), round(p.age, 2))
+            for p in eco.persons if p.alive])
+        db.executemany("INSERT INTO firm_month VALUES (?,?,?,?,?,?,?)", [
+            (month, f.id, len(f.employees), round(f.balance, 2),
+             round(f.revenue_hist[-1] if f.revenue_hist else 0, 2),
+             round(f.cost_hist[-1] if f.cost_hist else 0, 2), int(f.alive))
+            for f in eco.firms])
+        ledger.flush()
+        if verbose and (month % 6 == 0 or month == months - 1):
+            print(f"  mes {month:>3} | paro {m['tasa_paro']:6.1%} | PIB {m['pib_anualizado_mm']:8.0f} mm€"
+                  f" | déficit {m['deficit_pct_pib']:6.1%} | Gini riqueza {m['gini_riqueza']:.3f}"
+                  f" | empresas {m['empresas_activas']}")
+    if verbose:
+        print(f"  completado en {time.time() - t0:.1f}s → {ledger.path}")
+    ledger.close()
+    return eco
