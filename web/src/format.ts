@@ -48,7 +48,12 @@ export const TRANSACCION: Record<string, string> = {
   herencia: 'Herencia', deuda_heredada: 'Deuda heredada', ayuda_familiar: 'Ayuda familiar',
   capital_inicial: 'Capital inicial', compra_publica: 'Compra pública', iva: 'IVA',
   impuesto_sociedades: 'Impuesto de Sociedades',
+  irpf_nomina: 'IRPF retenido en nómina', cotizacion_trabajador: 'Cotización a la Seguridad Social',
+  irpf_pension: 'IRPF de la pensión', iva_estimado: 'IVA de sus compras',
 }
+
+/** miles de millones de € con un decimal si hace falta: 1.234 mm € / 8,8 mm € */
+export const mm = (v: number) => `${Math.abs(v) >= 100 ? int(v) : dec(v)} mm €`
 export const label = (dict: Record<string, string>, k: string | null | undefined) =>
   k ? dict[k] ?? k.replaceAll('_', ' ') : '—'
 

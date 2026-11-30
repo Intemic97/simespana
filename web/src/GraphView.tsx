@@ -20,6 +20,9 @@ interface Props {
   edgeTypes: Set<string>
   layoutMode: LayoutMode
   layoutNonce: number
+  /** modo vecindario: 0 = todo el grafo; 1 o 2 = solo el nodo seleccionado y sus contactos a k saltos */
+  hoodDepth: number
+  onHoodSize?: (n: number) => void
   /** dibuja los contornos de las comunidades (solo en modo mapa) */
   showMap: boolean
   selected: string | null
@@ -53,6 +56,7 @@ export default function GraphView(p: Props) {
   const version = useRef(0)
   const lastLayout = useRef<LayoutMode | null>(null)
   const mapCanvas = useRef<HTMLCanvasElement>(null)
+  const hoodRef = useRef<() => Set<string> | null>(() => null)
   const props = useRef(p)
   props.current = p
   const [ready, setReady] = useState(0)
@@ -103,8 +107,39 @@ export default function GraphView(p: Props) {
     }
     let focusCache: Set<string> | null = null
     let focusKey = ''
+    let hoodCache: Set<string> | null = null
+    let hoodKey = ''
+
+    function currentHood(): Set<string> | null {
+      const { selected, hoodDepth, edgeTypes } = props.current
+      const k = `${version.current}|${selected}|${hoodDepth}|${[...edgeTypes].join()}`
+      if (k !== hoodKey) {
+        hoodKey = k
+        hoodCache = null
+        if (selected && hoodDepth > 0 && graph.hasNode(selected)) {
+          hoodCache = new Set([selected])
+          let frontier = [selected]
+          for (let d = 0; d < hoodDepth; d++) {
+            const next: string[] = []
+            for (const n of frontier) {
+              graph.forEachEdge(n, (_e, a, s1, t1) => {
+                if (!edgeTypes.has(a.tipo)) return
+                const o = s1 === n ? t1 : s1
+                if (!hoodCache!.has(o)) { hoodCache!.add(o); next.push(o) }
+              })
+            }
+            frontier = next
+          }
+        }
+        props.current.onHoodSize?.(hoodCache?.size ?? 0)
+      }
+      return hoodCache
+    }
+    hoodRef.current = currentHood
 
     function currentFocus() {
+      // en modo vecindario la selección ya aísla el subgrafo: solo resalta el hover
+      if (currentHood() && !hovered.current) return null
       const k = `${version.current}|${hovered.current}|${props.current.selected}|${[...props.current.edgeTypes].join()}`
       if (k !== focusKey) { focusKey = k; focusCache = focusSet() }
       return focusCache
@@ -114,7 +149,10 @@ export default function GraphView(p: Props) {
       const { theme, spotlight, selected } = props.current
       const ink = INK[theme]
       const res: Partial<NodeDisplayData> & { ring?: string } = { ...a, ring: a.type === 'border' ? ink.surface : a.ring }
+      const hood = currentHood()
+      if (hood && !hood.has(key)) return { ...res, hidden: true }
       const focus = currentFocus()
+      if (hood && !focus) Object.assign(res, { zIndex: 1, forceLabel: hood.size <= 80 })
       if (focus) {
         if (!focus.has(key)) {
           Object.assign(res, { color: ink.faded, label: '', zIndex: 0 })
@@ -133,6 +171,11 @@ export default function GraphView(p: Props) {
     function reduceEdge(key: string, a: EdgeAttrs): Partial<EdgeDisplayData> {
       const { theme, edgeTypes } = props.current
       if (!edgeTypes.has(a.tipo)) return { hidden: true }
+      const hood = currentHood()
+      if (hood) {
+        const [s1, t1] = graph.extremities(key)
+        if (!hood.has(s1) || !hood.has(t1)) return { hidden: true }
+      }
       const focus = currentFocus()
       if (focus) {
         const [s, t] = graph.extremities(key)
@@ -140,6 +183,7 @@ export default function GraphView(p: Props) {
         if (s !== center && t !== center) return { hidden: true }
         return { color: edgeColor(a.tipo, theme), size: 1.6, zIndex: 1 }
       }
+      if (hood) return { color: edgeColor(a.tipo, theme), size: 1, zIndex: 1 }
       return { color: INK[theme].edge, size: 0.35 }
     }
 
@@ -299,13 +343,25 @@ export default function GraphView(p: Props) {
   // ---- refrescos ligeros (selección, filtros, resaltado) --------------------------------
   useEffect(() => {
     sigmaRef.current?.refresh({ skipIndexation: true })
-  }, [p.selected, p.edgeTypes, p.spotlight])
+  }, [p.selected, p.edgeTypes, p.spotlight, p.hoodDepth])
+
+  // al entrar en modo vecindario (o cambiar su profundidad), encuadrarlo
+  useEffect(() => {
+    const sigma = sigmaRef.current, graph = graphRef.current
+    if (!sigma || !graph || !p.selected || !graph.hasNode(p.selected)) return
+    const hood = hoodRef.current()
+    if (hood) frameIds(sigma, [...hood])
+    else frameNode(sigma, graph, p.selected, p.edgeTypes)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.hoodDepth])
 
   // ---- centrar la cámara en el nodo seleccionado -----------------------------------
   useEffect(() => {
     const sigma = sigmaRef.current
     if (!sigma || !p.selected || !graphRef.current?.hasNode(p.selected)) return
-    frameNode(sigma, graphRef.current, p.selected, p.edgeTypes)
+    const hood = hoodRef.current()
+    if (hood) frameIds(sigma, [...hood])
+    else frameNode(sigma, graphRef.current, p.selected, p.edgeTypes)
   }, [p.selected])
 
   return (
@@ -328,10 +384,15 @@ const SPAIN_BBOX = (() => {
 
 /** Encuadra un nodo junto con sus vecinos visibles. */
 function frameNode(sigma: Sigma<NodeAttrs, EdgeAttrs>, graph: Graph<NodeAttrs, EdgeAttrs>, id: string, edgeTypes: Set<string>) {
+  const ids = [id]
+  graph.forEachEdge(id, (_e, a, s, t) => { if (edgeTypes.has(a.tipo)) ids.push(s === id ? t : s) })
+  frameIds(sigma, ids)
+}
+
+/** Encuadra un conjunto de nodos. */
+function frameIds(sigma: Sigma<NodeAttrs, EdgeAttrs>, ids: string[]) {
   const pts: { x: number; y: number }[] = []
-  const push = (k: string) => { const d = sigma.getNodeDisplayData(k); if (d) pts.push(d) }
-  push(id)
-  graph.forEachEdge(id, (_e, a, s, t) => { if (edgeTypes.has(a.tipo)) push(s === id ? t : s) })
+  for (const k of ids) { const d = sigma.getNodeDisplayData(k); if (d) pts.push(d) }
   if (!pts.length) return
   const xs = pts.map(q => q.x), ys = pts.map(q => q.y)
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]

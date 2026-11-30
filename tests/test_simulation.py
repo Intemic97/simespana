@@ -161,3 +161,23 @@ def test_api(tmp_path):
     assert any(s["id"] == worker["s"] for s in f["plantilla"])
     assert len(c.get("/api/metrics", params={"run": "sub/r.db"}).json()) == 4
     assert c.get("/api/graph", params={"run": "../etc/passwd.db"}).status_code == 404
+
+
+def test_fiscal_reconciles_with_state_revenue(tmp_path):
+    """Lo atribuido a las personas + Sociedades = lo que recauda el Estado."""
+    from simespana import fiscal
+    db = tmp_path / "r.db"
+    simulation.run(policy.Scenario(), 300, 6, seed=9, db_path=db, verbose=False)
+    con = sqlite3.connect(db)
+    for m in (2, 5):
+        incomes = dict(con.execute("SELECT id, income FROM person_month WHERE month=?", (m,)))
+        s = fiscal.month_summary(db, m, incomes)
+        metrics = json.loads(con.execute("SELECT data FROM metrics WHERE month=?", (m,)).fetchone()[0])
+        k = 12 * s["escala"] / 1e9
+        assert s["recaudacion"]["total"] * k == pytest.approx(metrics["ingresos_publicos_mm"], abs=0.05)
+        assert (s["atribuido_personas"] + s["recaudacion"]["sociedades"]) == pytest.approx(
+            s["recaudacion"]["total"], rel=0.01)
+        assert sum(t["personas"] for t in s["tramos"]) == len(incomes)
+    serie = fiscal.person_series(db, int(con.execute(
+        "SELECT dst FROM transactions WHERE kind='nomina' LIMIT 1").fetchone()[0][1:]))
+    assert any(r["irpf_trabajo"] > 0 and r["iva"] > 0 for r in serie)

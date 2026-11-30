@@ -111,3 +111,27 @@ export function initials(name: string) {
 export function Loading() {
   return <div className="loading"><span /><span /><span /></div>
 }
+
+/** Lista de barras horizontales (magnitud, un solo tono). */
+export function BarList({ items, fmt, color = 'var(--series-1)', onHover }: {
+  items: { key: string; label: string; value: number; sub?: string; title?: string }[]
+  fmt: (v: number) => string
+  color?: string
+  onHover?: (key: string | null) => void
+}) {
+  const max = Math.max(...items.map(i => Math.abs(i.value)), 1e-9)
+  return (
+    <ul className="barlist" onMouseLeave={() => onHover?.(null)}>
+      {items.map(i => (
+        <li key={i.key} onMouseEnter={() => onHover?.(i.key)} className={onHover ? 'hoverable' : ''} title={i.title}>
+          <div className="bl-row">
+            <span className="grow">{i.label}</span>
+            {i.sub && <span className="muted tiny">{i.sub}</span>}
+            <span className="mono">{fmt(i.value)}</span>
+          </div>
+          <div className="bl-track"><span style={{ width: `${(Math.abs(i.value) / max) * 100}%`, background: color }} /></div>
+        </li>
+      ))}
+    </ul>
+  )
+}

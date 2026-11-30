@@ -1,15 +1,60 @@
 import { ArrowDownLeft, ArrowUpRight, MapPin } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { api, type PersonDetail } from '../api'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { api, type Fiscal, type PersonDetail, type TaxMonth } from '../api'
 import { CATEGORICAL, type Theme } from '../colors'
-import { ESTUDIOS, eventLabel, RELACION, SITUACION, TRANSACCION, VIVIENDA, eur, eurShort, label } from '../format'
+import { ESTUDIOS, eventLabel, RELACION, SITUACION, TRANSACCION, VIVIENDA, eur, eurShort, int, label, mm, pct } from '../format'
 import { Loading, Section, Sparkline, Stat, StatusStrip, initials } from '../ui'
 import { EntityLink } from './common'
 
 const STATUS_ORDER = ['empleado', 'parado', 'jubilado', 'estudiante', 'inactivo']
 
-export default function PersonPanel({ run, id, theme, color, onSelect, mes }: {
-  run: string; id: string; theme: Theme; color: string; onSelect: (id: string) => void; mes?: number
+const TAX_PARTS: { key: string; label: string; get: (t: TaxMonth) => number }[] = [
+  { key: 'irpf', label: 'IRPF', get: t => t.irpf_trabajo + t.irpf_pension + t.irpf_alquiler },
+  { key: 'cot', label: 'Cotización (trabajador)', get: t => t.cot_trabajador },
+  { key: 'cote', label: 'Cotización (a cargo de la empresa)', get: t => t.cot_empresa },
+  { key: 'iva', label: 'IVA de sus compras (estimado)', get: t => t.iva },
+  { key: 'div', label: 'Impuesto sobre dividendos', get: t => t.dividendos },
+]
+
+function TaxSection({ d, mes, fiscal, theme, he }: { d: PersonDetail; mes: number; fiscal: Fiscal | null; theme: Theme; he: boolean }) {
+  const t = d.impuestos.find(x => x.mes === mes)
+  const pal = CATEGORICAL[theme]
+  const parts = TAX_PARTS.map((p, i) => ({ ...p, v: t ? p.get(t) : 0, color: pal[i] })).filter(p => p.v > 0.005)
+  const paga = t?.paga ?? 0, recibe = t?.recibe ?? 0
+  const totPaga = d.impuestos.reduce((a, x) => a + x.paga, 0), totRecibe = d.impuestos.reduce((a, x) => a + x.recibe, 0)
+  const dist = fiscal?.distribucion ?? []
+  const below = dist.length ? dist.filter(v => v < paga).length / dist.length : null
+  const escala = fiscal?.escala ?? 0
+  const share = fiscal && fiscal.recaudacion.total ? paga / fiscal.recaudacion.total : 0
+  const recibeParts = t ? [['Pensión', t.pension], ['Desempleo', t.desempleo], ['Ingreso mínimo vital', t.imv]].filter(([, v]) => (v as number) > 0) as [string, number][] : []
+  return (
+    <Section title="Impuestos y Estado" aside={<span className="muted tiny">mes {mes}</span>}>
+      {paga > 0 && (
+        <div className="tax-bar">{parts.map(p => <span key={p.key} style={{ width: `${(p.v / paga) * 100}%`, background: p.color }} title={`${p.label}: ${eur(p.v)}`} />)}</div>
+      )}
+      <dl className="tax-legend">
+        {parts.map(p => <Fragment key={p.key}><dt><i style={{ background: p.color }} />{p.label}</dt><dd>{eur(p.v)}</dd></Fragment>)}
+        <div className="total" style={{ display: 'contents' }}><dt>Paga al Estado este mes</dt><dd>{eur(paga)}</dd></div>
+        {recibeParts.map(([k, v]) => <Fragment key={k}><dt>{k} <span className="muted">(recibe)</span></dt><dd>+{eur(v)}</dd></Fragment>)}
+        <div className="total" style={{ display: 'contents' }}><dt>Balance con el Estado</dt><dd>{recibe - paga >= 0 ? '+' : '−'}{eur(Math.abs(recibe - paga))}</dd></div>
+      </dl>
+      {fiscal && (
+        <div className="callout" style={{ marginTop: 12 }}>
+          {below !== null && paga > 0 && <>Paga más impuestos que el <b>{pct(below, 0)}</b> de los adultos. </>}
+          Cada agente representa a <b>{int(escala)}</b> adultos: {int(escala)} personas como {he ? 'él' : 'ella'} aportarían
+          {' '}<b>{mm((paga * 12 * escala) / 1e9)}</b> al año, el <b>{pct(share, 2)}</b> de lo que recauda el Estado
+          ({mm((fiscal.recaudacion.total * 12 * escala) / 1e9)}).
+          <div className="muted" style={{ marginTop: 6 }}>
+            En toda la legislatura ha pagado {eur(totPaga)} y recibido {eur(totRecibe)} ({totRecibe - totPaga >= 0 ? 'receptor neto' : 'contribuyente neto'}).
+          </div>
+        </div>
+      )}
+    </Section>
+  )
+}
+
+export default function PersonPanel({ run, id, theme, color, onSelect, mes, fiscal }: {
+  run: string; id: string; theme: Theme; color: string; onSelect: (id: string) => void; mes?: number; fiscal: Fiscal | null
 }) {
   const [d, setD] = useState<PersonDetail | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -77,6 +122,8 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes }: {
         <StatusStrip items={d.serie.map(m => m.situacion)} colorOf={statusColor} labelOf={k => label(SITUACION, k)} xs={xs} marker={marker} />
       </Section>
 
+      <TaxSection d={d} mes={cur.mes} fiscal={fiscal && fiscal.mes === cur.mes ? fiscal : null} theme={theme} he={d.sexo !== 'mujer'} />
+
       <Section title="Gustos e intereses">
         <div className="chips">{d.intereses.map(i => <span key={i} className="chip">{i}</span>)}</div>
       </Section>
@@ -110,7 +157,7 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes }: {
             {flows.map((f, i) => (
               <tr key={i}>
                 <td><EntityLink id={f.con} name={f.con_nombre} onSelect={onSelect} /></td>
-                <td><span className="muted">{label(TRANSACCION, f.tipo)}</span><div className="tiny muted">{f.n}× · meses {f.desde}–{f.hasta}</div></td>
+                <td><span className="muted">{label(TRANSACCION, f.tipo)}{f.estimado && ' (estimado)'}</span><div className="tiny muted">{f.n}× · meses {f.desde}–{f.hasta}</div></td>
                 <td className="r mono">
                   {f.sentido === 'entrada' ? <ArrowDownLeft size={12} className="in" /> : <ArrowUpRight size={12} className="out" />}
                   {f.sentido === 'entrada' ? '+' : '−'}{eurShort(f.total)}

@@ -1,6 +1,6 @@
 import { FlaskConical, Info, Map as MapIcon, Minus, Moon, Plus, Scan, Search, SlidersHorizontal, Sun, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, type GNode, type GraphData, type Metrics, type RunInfo } from './api'
+import { api, type Fiscal, type GNode, type GraphData, type Metrics, type RunInfo } from './api'
 import { makeScale, type ColorMode, type Theme } from './colors'
 import { SECTOR, SITUACION, eurShort, int, label } from './format'
 import GraphView, { zoom, type LayoutMode, type SizeMode } from './GraphView'
@@ -53,6 +53,9 @@ export default function App() {
   // significado al avanzar los meses): se calcula con el primer grafo cargado
   const [domain, setDomain] = useState<GraphData | null>(null)
   const cache = useRef(new Map<string, GraphData>())
+  const [hoodDepth, setHoodDepth] = useState(() => Math.min(2, Number(new URLSearchParams(location.search).get('vecindario')) || 0))
+  const [hoodSize, setHoodSize] = useState(0)
+  const [fiscal, setFiscal] = useState<Fiscal | null>(null)
   const first0 = useRef(true)
   const canvasRef = useRef<HTMLDivElement>(null)
   const first = useRef(true)
@@ -103,6 +106,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes, loadMonth])
 
+  // resumen fiscal del mes (no se pide mientras se reproduce: se carga al pausar)
+  useEffect(() => {
+    if (!run || mes === null || playing) return
+    let live = true
+    const t = setTimeout(() => api.fiscal(run, mes).then(f => live && setFiscal(f)).catch(() => {}), 120)
+    return () => { live = false; clearTimeout(t) }
+  }, [run, mes, playing])
+
   // reproducción: avanza un mes cuando el anterior ya está pintado
   useEffect(() => {
     if (!playing || !data || data.mes !== mes) return
@@ -151,6 +162,7 @@ export default function App() {
 
   const select = useCallback((id: string | null) => {
     setSelected(id)
+    if (!id) setHoodDepth(0)
     if (id) setTab('detalle')
   }, [])
   const spot = useCallback((pred: ((n: GNode) => boolean) | null) => setSpotlight(() => pred), [])
@@ -198,7 +210,7 @@ export default function App() {
           {!data && !error && <div className="center"><Loading /></div>}
           {data && (
             <GraphView data={data} theme={theme} colorOf={colorOf} sizeMode={sizeMode} edgeTypes={edgeTypes}
-              layoutMode={layoutMode} layoutNonce={layoutNonce} showMap={showMap} selected={selected} spotlight={spotlight}
+              layoutMode={layoutMode} layoutNonce={layoutNonce} showMap={showMap} hoodDepth={hoodDepth} onHoodSize={setHoodSize} selected={selected} spotlight={spotlight}
               onSelect={select} onHover={setHovered} onLayoutRunning={setLayoutRunning} />
           )}
           {data && (
@@ -212,6 +224,17 @@ export default function App() {
             <Timeline mes={mes} meses={data.meses} loading={data.mes !== mes} playing={playing}
               onChange={m => { setPlaying(false); setMes(m) }}
               onPlay={() => { if (mes >= data.meses - 1) setMes(0); setPlaying(v => !v) }} />
+          )}
+          {selected && data && byId.has(selected) && (
+            <div className="hood card">
+              <span className="muted">Vecindario de <b>{byId.get(selected)!.nombre.split(' ')[0]}</b></span>
+              <div className="segmented">
+                {[[0, 'Todo el grafo'], [1, '1 salto'], [2, '2 saltos']].map(([k, l]) => (
+                  <button key={k} className={hoodDepth === k ? 'on' : ''} onClick={() => setHoodDepth(k as number)}>{l}</button>
+                ))}
+              </div>
+              {hoodDepth > 0 && <span className="muted tiny">{int(hoodSize)} nodos</span>}
+            </div>
           )}
           {layoutMode === 'mapa' && data && (
             <button className={`map-toggle card ${showMap ? 'on' : ''}`} onClick={() => setShowMap(v => !v)} title="Mostrar u ocultar el mapa de comunidades">
@@ -251,9 +274,9 @@ export default function App() {
                 setLayoutMode={setLayoutMode} relayout={() => setLayoutNonce(n => n + 1)} layoutRunning={layoutRunning}
                 showMap={showMap} setShowMap={setShowMap} />
             ) : !selected ? (
-              <RunSummary run={runInfo} metrics={metrics} data={data} mes={mes ?? undefined} />
+              <RunSummary run={runInfo} metrics={metrics} data={data} mes={mes ?? undefined} fiscal={fiscal} onSpot={spot} />
             ) : selected.startsWith('P') ? (
-              <PersonPanel run={run} id={selected} theme={theme} color={selColor} onSelect={select} mes={mes ?? undefined} />
+              <PersonPanel run={run} id={selected} theme={theme} color={selColor} onSelect={select} mes={mes ?? undefined} fiscal={fiscal} />
             ) : selected.startsWith('F') ? (
               <FirmPanel run={run} id={selected} onSelect={select} mes={mes ?? undefined} />
             ) : (

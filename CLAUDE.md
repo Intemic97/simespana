@@ -61,7 +61,10 @@ src/simespana/
   report.py      informe HTML comparativo (plotly) e historial de una persona
   cli.py         comandos: ejecutar, comparar, persona, buscar, servir
   names.py       nombres sintéticos deterministas por (semilla, id): no tocan el RNG
-  api.py         API FastAPI de solo lectura sobre runs/*.db (grafo, fichas, métricas)
+  api.py         API FastAPI de solo lectura sobre runs/*.db (grafo, fichas, métricas, fiscal)
+  fiscal.py      qué paga y recibe cada persona del Estado, mes a mes, reconstruido del ledger
+                 (IRPF y cotizaciones del detalle de la nómina, IVA con el tipo efectivo del mes);
+                 personas + Sociedades = recaudación (lo comprueba un test)
 scenarios/       base, subida_irpf, austeridad, expansion
 tests/
 web/             interfaz: React + Vite + TypeScript + sigma.js 3 (WebGL) + graphology
@@ -139,7 +142,10 @@ el asterisco de significación del informe.
      click_that_hood) con cada persona colocada dentro de su comunidad, y barra de tiempo con
      reproducción (`?mes=N`). El dominio de las escalas de color se fija con el primer grafo de
      la ejecución para que el color no cambie de significado entre meses.
-   - ⏳ Hito 2b: modo vecindario a 1–2 saltos, filtros por región, mapa coropleta por CCAA.
+   - ✅ Hito 2b: modo vecindario (1–2 saltos), cuentas del Estado (deuda, recaudación por impuesto,
+     gasto por partida), quién paga por tramo de ingresos, e impuestos de cada persona en su ficha
+     y en sus flujos de dinero.
+   - ⏳ Pendiente: filtros por región, mapa coropleta por CCAA.
    - ⏳ Hito 3: panel de escenarios (editor de acciones, lanzar simulaciones con N semillas).
    - ⏳ Hito 4 (con la fase 3): colorear por ideología y ver la evolución de las creencias.
 

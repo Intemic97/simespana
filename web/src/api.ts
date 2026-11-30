@@ -63,7 +63,8 @@ export interface PersonDetail {
   relaciones: (Ref & { tipo: string; desde?: number })[]
   companeros: number
   eventos: { mes: number; tipo: string; rol?: string; con: string | null; con_nombre: string | null; detalle: Record<string, unknown> | null }[]
-  flujos: { tipo: string; con: string; con_nombre: string; sentido: 'entrada' | 'salida'; n: number; total: number; desde: number; hasta: number }[]
+  flujos: { tipo: string; con: string; con_nombre: string; sentido: 'entrada' | 'salida'; n: number; total: number; desde: number; hasta: number; estimado?: boolean }[]
+  impuestos: TaxMonth[]
   recientes: { mes: number; tipo: string; sentido: 'entrada' | 'salida'; con: string; con_nombre: string; importe: number }[]
 }
 
@@ -86,7 +87,32 @@ export interface MinistryDetail {
   plantilla: Ref[]
 }
 
-export type Metrics = Record<string, number> & { mes: number }
+export interface TaxMonth {
+  mes: number
+  irpf_trabajo: number; irpf_pension: number; irpf_alquiler: number
+  cot_trabajador: number; cot_empresa: number; iva: number; dividendos: number
+  pension: number; desempleo: number; imv: number
+  paga: number; recibe: number
+}
+
+export interface Fiscal {
+  mes: number
+  /** adultos reales que representa cada agente */
+  escala: number
+  tipo_iva_efectivo: number
+  /** € del mes en la simulación (multiplicar por escala·12 para € anuales de España) */
+  recaudacion: { irpf: number; cotizaciones: number; iva: number; dividendos: number; sociedades: number; total: number }
+  atribuido_personas: number
+  tramos: { tramo: string; desde: number; hasta: number | null; personas: number; renta_media: number
+    paga_media: number; recibe_media: number; paga_total: number; recibe_total: number; pct_recaudacion: number }[]
+  distribucion: number[]
+}
+
+export type Metrics = Record<string, number> & {
+  mes: number
+  ingresos_por_tipo: Record<string, number>
+  gastos_por_tipo: Record<string, number>
+}
 
 async function get<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
   const q = new URLSearchParams()
@@ -100,6 +126,7 @@ export const api = {
   runs: () => get<RunInfo[]>('runs'),
   graph: (run: string, mes?: number) => get<GraphData>('graph', { run, mes }),
   metrics: (run: string) => get<Metrics[]>('metrics', { run }),
+  fiscal: (run: string, mes?: number) => get<Fiscal>('fiscal', { run, mes }),
   person: (run: string, id: string) => get<PersonDetail>(`person/${id.slice(1)}`, { run }),
   firm: (run: string, id: string) => get<FirmDetail>(`firm/${id.slice(1)}`, { run }),
   ministry: (run: string, id: string) => get<MinistryDetail>(`ministry/${id.slice(4)}`, { run }),

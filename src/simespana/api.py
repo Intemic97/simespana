@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from . import fiscal
 from .names import firm_name, ministry_name, person_name
 
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -65,6 +66,15 @@ def create_app(runs_dir: str | Path = "runs") -> FastAPI:
         rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM metrics ORDER BY month")]
         db.close()
         return rows
+
+    @app.get("/api/fiscal")
+    def fiscal_month(run: str, mes: int | None = Query(None, ge=0)) -> dict:
+        db = connect(run)
+        last = db.execute("SELECT MAX(month) FROM person_month").fetchone()[0]
+        m = last if mes is None else min(mes, last)
+        incomes = dict(db.execute("SELECT id, income FROM person_month WHERE month = ?", (m,)))
+        db.close()
+        return fiscal.month_summary(resolve(run), m, incomes)
 
     # ---------------------------------------------------------------------- grafo
     @app.get("/api/graph")
@@ -192,7 +202,19 @@ def create_app(runs_dir: str | Path = "runs") -> FastAPI:
         for t in recent:
             t["con_nombre"] = names(t["con"])
         db.close()
-        return {"id": acc, "nombre": person_name(seed, pid, prof["sex"]),
+        impuestos = fiscal.person_series(resolve(run), pid)
+        # impuestos retenidos o incluidos en otros pagos, como flujos hacia el Estado
+        for campo, tipo in (("irpf_trabajo", "irpf_nomina"), ("cot_trabajador", "cotizacion_trabajador"),
+                            ("irpf_pension", "irpf_pension"), ("iva", "iva_estimado"),
+                            ("dividendos", "impuesto_dividendos")):
+            meses = [r for r in impuestos if r[campo] > 0]
+            if meses:
+                flows.append({"tipo": tipo, "con": "GOV", "con_nombre": "Estado", "sentido": "salida",
+                              "n": len(meses), "total": round(sum(r[campo] for r in meses), 2),
+                              "desde": meses[0]["mes"], "hasta": meses[-1]["mes"],
+                              "estimado": campo == "iva"})
+        flows.sort(key=lambda f: -f["total"])
+        return {"id": acc, "nombre": person_name(seed, pid, prof["sex"]), "impuestos": impuestos,
                 "sexo": prof["sex"], "edad_inicial": prof["age"], "region": prof["region"],
                 "estudios": prof["education"], "jornada_horas": prof["hours_week"],
                 "turno": prof["shift"], "vivienda": prof["tenure"],
