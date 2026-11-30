@@ -62,7 +62,9 @@ class Economy:
         self.price_index = 1.0
         self.month = 0
         self.initial_population = len(persons)
-        self.pending_entries: list[str] = []      # sectores con empresa por reponer
+        self.vacant: list[tuple[int, str, float]] = []    # (casero, comunidad, alquiler) libres
+        self.evictions_month = 0
+        self.pending_entries: list[tuple[str, str]] = []   # (sector, comunidad) por reponer
         self.links: dict[int, list[tuple[int, str]]] = {}
         for a, b, kind in relations or []:
             self.links.setdefault(a, []).append((b, kind))
@@ -115,7 +117,7 @@ class Economy:
         pool = [p for p in self.persons if p.status == PARADO]
         if not pool:
             return None
-        if prefer_region and self.rng.random() < 0.7:
+        if prefer_region and self.rng.random() < C.LOCAL_HIRING:
             local = [p for p in pool if p.region == prefer_region]
             pool = local or pool
         p = pool[int(self.rng.integers(len(pool)))]
@@ -169,7 +171,7 @@ class Economy:
             if p.status == JUBILADO:
                 p.pension = round(p.pension * (1 + pension_up), 2)
             if p.tenure == "alquiler":
-                p.rent = round(p.rent * (1 + cpi), 2)
+                p.rent = self.capped_rent(p.rent * (1 + cpi))
         self.ledger.event(self.month, "actualizacion_anual", "GOV", None,
                           {"ipc": cpi, "pensiones": pension_up, "salarios_publicos": public_up})
 
@@ -193,6 +195,7 @@ class Economy:
             L.transfer(m, "deuda_heredada", heir, p, -p.balance)
         if p.tenure == "alquiler" and p.landlord is not None:
             self.persons[p.landlord].tenants.remove(p.id)
+            self.vacant.append((p.landlord, p.region, p.rent))
         for t in p.tenants:                         # los inquilinos pasan al heredero
             self.persons[t].landlord = heir.id
             heir.tenants.append(t)
@@ -296,13 +299,33 @@ class Economy:
                 gov.add_spending("imv", amount)
                 p.income_month += amount
 
+    def capped_rent(self, rent: float) -> float:
+        cap = self.params.rent_cap_monthly
+        return round(min(rent, cap) if cap is not None else rent, 2)
+
     def rents(self) -> None:
         pr, m, L = self.params, self.month, self.ledger
+        self.evictions_month = 0
         for p in self.persons:
-            if p.tenure == "alquiler" and p.landlord is not None:
-                ll = self.persons[p.landlord]
-                L.transfer(m, "alquiler", p, ll, p.rent)
-                ll.rental_income_month += p.rent
+            if p.tenure != "alquiler" or p.landlord is None:
+                continue
+            ll = self.persons[p.landlord]
+            if p.balance >= p.rent:
+                ll.rental_income_month += L.transfer(m, "alquiler", p, ll, p.rent)
+                p.months_arrears = 0
+                if p.rent_arrears > 0:          # devuelve la deuda si le sobra dinero
+                    back = L.transfer(m, "alquiler_atrasado", p, ll,
+                                      min(p.rent_arrears, max(0.0, p.balance - p.rent)))
+                    p.rent_arrears -= back
+                    ll.rental_income_month += back
+            else:                                # impago: no se paga, se acumula deuda
+                p.rent_arrears += p.rent
+                p.months_arrears += 1
+                if p.months_arrears == 1:
+                    L.event(m, "impago_alquiler", p.account, ll.account, {"alquiler": p.rent})
+                if p.months_arrears > pr.eviction_months:
+                    self.evict(p, ll)
+        self.rerent()
         for ll in self.persons:
             if ll.rental_income_month <= 0:
                 continue
@@ -313,13 +336,57 @@ class Economy:
             self.gov.add_revenue("irpf", tax)
             ll.income_month += ll.rental_income_month - tax
 
+    def evict(self, p: Person, ll: Person) -> None:
+        """Desahucio: el inquilino vuelve con su familia y el casero pierde la deuda."""
+        self.ledger.event(self.month, "desahucio", p.account, ll.account,
+                          {"deuda": round(p.rent_arrears, 2), "meses": p.months_arrears})
+        ll.tenants.remove(p.id)
+        self.vacant.append((ll.id, p.region, p.rent))
+        p.tenure, p.landlord, p.rent = "cedida", None, 0.0
+        p.rent_arrears, p.months_arrears = 0.0, 0
+        self.evictions_month += 1
+
+    def rerent(self) -> None:
+        """Los pisos libres se alquilan a alguien de la comunidad que pueda pagarlos."""
+        still = []
+        for ll_id, region, rent in self.vacant:
+            ll = self.persons[ll_id]
+            if not ll.alive or self.rng.random() > 0.3:
+                if ll.alive:
+                    still.append((ll_id, region, rent))
+                continue
+            rent = self.capped_rent(rent)
+            pool = [q for q in self.persons if q.alive and q.region == region and q.tenure == "cedida"
+                    and q.status == EMPLEADO and 22 <= q.age <= 55 and q.id != ll_id
+                    and q.income_month >= 2.5 * rent]
+            if not pool:
+                still.append((ll_id, region, rent))
+                continue
+            q = pool[int(self.rng.integers(len(pool)))]
+            q.tenure, q.landlord, q.rent = "alquiler", ll_id, rent
+            ll.tenants.append(q.id)
+            self.add_relation(q.id, ll_id, "inquilino_de")
+            self.ledger.event(self.month, "nuevo_alquiler", q.account, ll.account, {"alquiler": rent})
+        self.vacant = still
+
     def _sector_tables(self):
-        tables = {}
+        """Empresas vivas por sector (y por sector y comunidad), con peso por tamaño."""
+        tables, local = {}, {}
+        groups: dict[tuple[str, str], list[Firm]] = {}
         for s in C.SECTORS:
             alive = [f for f in self.firms if f.alive and f.sector == s]
             if alive:
                 w = np.array([len(f.employees) + 1.0 for f in alive])
                 tables[s] = (alive, w / w.sum())
+            for f in alive:
+                groups.setdefault((s, f.region), []).append(f)
+        by_region: dict[str, list[Firm]] = {}
+        for (s, r), fs in groups.items():
+            by_region.setdefault(r, []).extend(fs)
+        for key, fs in list(groups.items()) + list(by_region.items()):
+            w = np.array([len(f.employees) + 1.0 for f in fs])
+            local[key] = (fs, w / w.sum())
+        tables["__local__"] = local
         return tables
 
     def consumption(self, tables) -> None:
@@ -334,10 +401,14 @@ class Economy:
             spend = max(0.0, min(desired, p.balance + OVERDRAFT))
             if spend <= 0:
                 continue
+            local = tables["__local__"]
             for sector, share in p.consumption_prefs.items():
                 if sector not in tables:
                     continue
                 firms, w = tables[sector]
+                if self.rng.random() < C.LOCAL_CONSUMPTION:
+                    # gasto local: empresa del sector en la comunidad o, si no hay, otra de la comunidad
+                    firms, w = local.get((sector, p.region)) or local.get(p.region) or (firms, w)
                 f = firms[self.rng.choice(len(firms), p=w)]
                 amount = L.transfer(m, "consumo", p, f, spend * share, {"sector": sector})
                 vat = amount * pr.vat_rates[sector] / (1 + pr.vat_rates[sector])
@@ -408,18 +479,21 @@ class Economy:
             owner.firm_owned = None
         self.ledger.event(self.month, "cierre_empresa", f.account, owner.account,
                           {"sector": f.sector, "saldo": round(f.balance, 2)})
-        self.pending_entries.append(f.sector)
+        self.pending_entries.append((f.sector, f.region))
 
     def firm_entry(self) -> None:
         if not self.pending_entries or self.rng.random() > 0.35:
             return
-        sector = self.pending_entries.pop(0)
+        sector, region = self.pending_entries.pop(0)
         rich = [p for p in self.persons if p.balance > 30_000 and p.firm_owned is None
                 and p.status != JUBILADO]
         if not rich:
             return
-        owner = rich[int(self.rng.integers(len(rich)))]
-        f = Firm(id=len(self.firms), sector=sector, region=owner.region, owner=owner.id,
+        # la nueva empresa sustituye a la cerrada en su misma comunidad; el dueño, de allí si es posible
+        local = [p for p in rich if p.region == region]
+        pool = local or rich
+        owner = pool[int(self.rng.integers(len(pool)))]
+        f = Firm(id=len(self.firms), sector=sector, region=region, owner=owner.id,
                  balance=0.0, wage_level=float(self.rng.lognormal(0, 0.15)))
         self.firms.append(f)
         self.ledger.register(f)

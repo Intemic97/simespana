@@ -40,6 +40,7 @@ export const EVENTO: Record<string, string> = {
   mayoria_de_edad: 'Cumple 18 años', entra_mercado_laboral: 'Busca su primer empleo',
   apertura_empresa: 'Apertura de empresa', cierre_empresa: 'Cierre de empresa',
   cambio_propietario: 'Cambio de propietario', actualizacion_anual: 'Actualización anual',
+  impago_alquiler: 'Deja de pagar el alquiler', desahucio: 'Desahucio', nuevo_alquiler: 'Alquila un piso',
 }
 export const TRANSACCION: Record<string, string> = {
   nomina: 'Nómina', alquiler: 'Alquiler', consumo: 'Consumo', pension: 'Pensión',
@@ -51,6 +52,7 @@ export const TRANSACCION: Record<string, string> = {
   impuesto_sociedades: 'Impuesto de Sociedades',
   irpf_nomina: 'IRPF retenido en nómina', cotizacion_trabajador: 'Cotización a la Seguridad Social',
   irpf_pension: 'IRPF de la pensión', iva_estimado: 'IVA de sus compras',
+  alquiler_atrasado: 'Alquiler atrasado (devolución)',
 }
 
 /** miles de millones de € con un decimal si hace falta: 1.234 mm € / 8,8 mm € */
@@ -63,6 +65,7 @@ const EVENTO_CONTRAPARTE: Record<string, string> = {
   fallecimiento: 'Hereda de', apertura_empresa: 'Abre la empresa', cierre_empresa: 'Cierra su empresa',
   cambio_propietario: 'Hereda la empresa', contratacion: 'Contrata a', despido: 'Despide a',
   despido_cierre: 'Despido por cierre', baja_por_fallecimiento: 'Fallece un empleado', jubilacion: 'Se jubila',
+  impago_alquiler: 'Su inquilino deja de pagar', desahucio: 'Desahucia a', nuevo_alquiler: 'Nuevo inquilino',
 }
 const EVENTO_EMPRESA: Record<string, string> = {
   apertura_empresa: 'Apertura · propietario', cierre_empresa: 'Cierre · propietario',

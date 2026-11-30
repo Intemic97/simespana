@@ -23,6 +23,8 @@ Tipos de acción admitidos:
   imv                      nuevo
   edad_jubilacion          nueva
   ipc                      nuevo  (inflación anual)
+  tope_alquiler            maximo_mensual (€/mes; null = sin tope)
+  plazo_desahucio          meses (de impago antes del desahucio)
 """
 from __future__ import annotations
 
@@ -56,7 +58,7 @@ class Scenario:
 
 VALID = {"irpf_tipos", "iva", "sociedades", "cotizacion_empresa", "cotizacion_trabajador",
          "smi", "pensiones_revalorizacion", "salarios_publicos", "presupuesto_ministerio",
-         "imv", "edad_jubilacion", "ipc"}
+         "imv", "edad_jubilacion", "ipc", "tope_alquiler", "plazo_desahucio"}
 
 
 def validate(a: dict) -> None:
@@ -109,4 +111,13 @@ def apply(action: dict, economy) -> None:
         pr.retirement_age = action["nueva"]
     elif t == "ipc":
         pr.cpi_annual = action["nuevo"]
+    elif t == "tope_alquiler":
+        cap = action.get("maximo_mensual")
+        pr.rent_cap_monthly = None if cap is None else float(cap)
+        if cap is not None:
+            for p in economy.persons:
+                if p.tenure == "alquiler" and p.rent > cap:
+                    p.rent = round(float(cap), 2)
+    elif t == "plazo_desahucio":
+        pr.eviction_months = int(action["meses"])
     economy.ledger.event(economy.month, "politica", "GOV", None, action)

@@ -223,3 +223,39 @@ def test_api_social_edges(tmp_path):
     assert nodes[target]["seguidores"] == sum(e["t"] == target for e in soc)
     p = c.get(f"/api/person/{target[1:]}", params={"run": "r.db"}).json()
     assert any(r["tipo"] == "seguidor" and r["id"] == soc[0]["s"] for r in p["relaciones"])
+
+
+def _small_economy(seed=3, n=300):
+    from simespana.economy import Economy
+    from simespana.ledger import Ledger
+    from simespana.population import generate
+    params = C.Params()
+    persons, firms, gov, rel = generate(n, seed, params)
+    return Economy(persons, firms, gov, params, Ledger(None), seed, rel)
+
+
+def test_eviction_after_unpaid_months():
+    eco = _small_economy()
+    eco.params.eviction_months = 2
+    t = next(p for p in eco.persons if p.tenure == "alquiler" and p.status != "empleado")
+    landlord = t.landlord
+    for m in range(5):
+        eco.month = m
+        t.balance = -50_000.0           # no puede pagar nunca
+        eco.rents()
+        eco.ledger.flush()
+        if t.tenure != "alquiler":
+            break
+    assert t.tenure == "cedida" and t.landlord is None and m == 2   # 3.er mes sin pagar
+    assert t.id not in eco.persons[landlord].tenants
+    kinds = [r[0] for r in eco.ledger.db.execute("SELECT kind FROM events WHERE agent=?", (t.account,))]
+    assert "impago_alquiler" in kinds and "desahucio" in kinds
+
+
+def test_rent_cap_action():
+    eco = simulation.run(policy.Scenario("t", "", [
+        {"mes": 1, "tipo": "tope_alquiler", "maximo_mensual": 600},
+        {"mes": 1, "tipo": "plazo_desahucio", "meses": 3}]), 300, 14, seed=2, verbose=False)
+    rents = [p.rent for p in eco.persons if p.tenure == "alquiler"]
+    assert rents and max(rents) <= 600          # también tras la actualización anual por IPC
+    assert eco.params.eviction_months == 3

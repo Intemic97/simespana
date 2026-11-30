@@ -73,6 +73,18 @@ MINISTRIES: dict[str, tuple[float, float, str]] = {
 PUBLIC_EMPLOYMENT_SHARE = 0.16      # de los ocupados
 UNEMPLOYMENT_RATE = 0.115
 YOUTH_UNEMPLOYMENT_RATE = 0.26
+# Tasa de paro por comunidad (aprox. EPA, final de 2024). Escala el paro inicial de cada región;
+# como las empresas se reparten según los ocupados, la diferencia regional persiste.
+REGION_UNEMPLOYMENT = {
+    "Andalucía": 0.158, "Cataluña": 0.086, "Madrid": 0.089, "C. Valenciana": 0.114,
+    "Galicia": 0.089, "Castilla y León": 0.089, "Canarias": 0.139, "País Vasco": 0.065,
+    "Castilla-La Mancha": 0.116, "Murcia": 0.109, "Aragón": 0.072, "Baleares": 0.077,
+    "Extremadura": 0.150, "Asturias": 0.096, "Navarra": 0.080, "Cantabria": 0.074,
+    "La Rioja": 0.086, "Ceuta y Melilla": 0.230,
+}
+LOCAL_CONSUMPTION = 0.7             # parte del gasto que va a empresas de la propia comunidad
+REMOTE_WORK_SHARE = 0.08            # ocupados en una empresa de otra comunidad
+LOCAL_HIRING = 0.9                  # prob. de que una vacante se cubra con un parado local
 RENTER_SHARE = 0.19
 LANDLORD_SHARE = 0.06               # adultos con viviendas en alquiler
 BASE_RENT = 750.0                   # €/mes, antes del multiplicador regional
@@ -121,6 +133,9 @@ class Params:
     imv_monthly: float = 658.0                   # Ingreso Mínimo Vital (aprox. 1 adulto)
     imv_wealth_threshold: float = 2_000.0
     retirement_age: int = 67
+    # vivienda
+    rent_cap_monthly: float | None = None        # tope de alquiler (€/mes); None = sin tope
+    eviction_months: int = 12                    # meses de impago antes del desahucio
     ministry_budget: dict[str, float] = field(
         default_factory=lambda: {m: 1.0 for m in MINISTRIES})
 

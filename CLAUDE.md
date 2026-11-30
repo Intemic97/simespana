@@ -115,16 +115,28 @@ usar las mismas semillas en todos los escenarios.
 
 ## Estado actual de la calibración
 
-Escenario base, media de los últimos 12 meses y de las semillas 42–51 (± IC 95 %): paro ≈ 7,1 %
-± 1,7 (la semilla 42 da ≈ 10 %, de las altas), déficit ≈ 2,3 % del PIB, deuda ≈ 105 %, Gini de
-riqueza ≈ 0,57. El paro varía mucho entre semillas (desviación típica ≈ 2,4 puntos). El PIB sale bajo (~790 mm €) porque solo incluye
-consumo de los hogares y gasto público. Los parámetros más sensibles para el paro son
-`MEDIAN_GROSS_ANNUAL_SALARY` (25.000 € a tiempo completo, prorrateado por jornada) y los
-umbrales de contratación y despido en `Economy.firms_step` (1,25 y 0,95).
+Escenario base, media de los últimos 12 meses y de 8 semillas: paro ≈ 9 % (± 3 entre semillas),
+déficit ≈ 2,3 % del PIB, deuda ≈ 106 %, Gini de riqueza ≈ 0,57. El PIB sale bajo (~790 mm €) porque
+solo incluye consumo de los hogares y gasto público. Los parámetros más sensibles para el paro son
+`MEDIAN_GROSS_ANNUAL_SALARY` (25.000 € a tiempo completo, prorrateado por jornada) y los umbrales de
+contratación y despido en `Economy.firms_step` (1,25 y 0,95).
+
+Empleo regional: el paro inicial de cada comunidad sigue la EPA (`REGION_UNEMPLOYMENT`); las
+empresas se reparten por cuotas según los ocupados; el 70 % del consumo es local
+(`LOCAL_CONSUMPTION`) y las contrataciones son locales en un 90 % (`LOCAL_HIRING`). Las grandes
+comunidades siguen el orden real (Andalucía > Madrid/Cataluña), pero con 2.000 agentes las
+pequeñas (La Rioja, Cantabria, Ceuta y Melilla) tienen 1–2 empresas y su paro es ruido: para
+análisis regional hay que simular más agentes.
+
+Vivienda: quien no tiene saldo para el alquiler no paga y acumula deuda; tras `eviction_months`
+(12 por defecto) es desahuciado (vuelve con la familia) y el piso se vuelve a alquilar a alguien
+solvente de la comunidad. Nivel absoluto de desahucios inflado (~5× el real): hay demasiados
+inquilinos crónicamente sin ingresos. Usar para comparar escenarios, no como cifra.
 
 ## Limitaciones conocidas
 
-Sin inversión, sector exterior, banca, hipotecas ni crédito. Precios exógenos (el IPC es un
+Sin inversión, sector exterior, banca, hipotecas ni crédito. El tope de alquiler no tiene respuesta
+de la oferta (los caseros no retiran pisos del mercado). Precios exógenos (el IPC es un
 parámetro). Sin hogares ni hijos. Las CCAA solo afectan al alquiler y a la búsqueda de empleo.
 Con una sola semilla las diferencias pequeñas pueden ser ruido: usa `--semillas` (≥ 10) y mira
 el asterisco de significación del informe.

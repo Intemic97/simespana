@@ -127,7 +127,15 @@ def create_app(runs_dir: str | Path = "runs") -> FastAPI:
 
         followers: dict[str, int] = {}
         following: dict[str, int] = {}
-        for r in db.execute("SELECT a, b, kind FROM relations WHERE since_month <= ?", (m,)):
+        # contratos de alquiler terminados por desahucio hasta este mes
+        evicted = {frozenset((int(r[0][1:]), int(r[1][1:]))): r[2] for r in db.execute(
+            "SELECT agent, other, MAX(month) FROM events WHERE kind = 'desahucio' AND month <= ? "
+            "GROUP BY agent, other", (m,))}
+        for r in db.execute("SELECT a, b, kind, since_month FROM relations WHERE since_month <= ?", (m,)):
+            if r["kind"] == "inquilino_de":
+                end = evicted.get(frozenset((r["a"], r["b"])))
+                if end is not None and r["since_month"] <= end:
+                    continue
             if r["a"] in person_ids and r["b"] in person_ids and r["a"] != r["b"]:
                 kind = {"inquilino_de": "alquiler", "sigue_a": "red_social"}.get(r["kind"], r["kind"])
                 a, b = f"P{r['a']}", f"P{r['b']}"

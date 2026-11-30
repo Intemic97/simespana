@@ -32,6 +32,8 @@ class Person:
     months_unemployed: int = 0
     firm_owned: int | None = None
     tenants: list[int] = field(default_factory=list)
+    rent_arrears: float = 0.0            # alquiler impagado acumulado
+    months_arrears: int = 0              # meses seguidos sin pagar el alquiler
     # acumuladores del mes en curso
     income_month: float = 0.0
     rental_income_month: float = 0.0
