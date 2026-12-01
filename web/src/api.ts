@@ -30,6 +30,10 @@ export interface GNode {
   /** red social: cuentas que le siguen / a las que sigue */
   seguidores?: number
   siguiendo?: number
+  /** ideología (−1…+1) y satisfacción con el gobierno (0–1) */
+  econ?: number
+  cult?: number
+  sat?: number
   // empresa / ministerio
   sector?: string
   empleados?: number
@@ -71,6 +75,7 @@ export interface PersonDetail {
   eventos: { mes: number; tipo: string; rol?: string; con: string | null; con_nombre: string | null; detalle: Record<string, unknown> | null }[]
   flujos: { tipo: string; con: string; con_nombre: string; sentido: 'entrada' | 'salida'; n: number; total: number; desde: number; hasta: number; estimado?: boolean }[]
   impuestos: TaxMonth[]
+  creencias?: { mes: number; econ: number; cult: number; sat: number; trust: number }[]
   recientes: { mes: number; tipo: string; sentido: 'entrada' | 'salida'; con: string; con_nombre: string; importe: number }[]
 }
 
@@ -145,7 +150,7 @@ export interface Lever {
   tipo: string; campo: string; extra?: Record<string, unknown>; escala?: number
   defecto: number | null; nullable?: boolean; min: number; max: number; paso: number
 }
-export interface KpiDef { key: string; etiqueta: string; fmt: 'pct' | 'pct0' | 'mm' | 'eur' | 'int' | 'dec1' | 'dec3' }
+export interface KpiDef { key: string; etiqueta: string; fmt: 'pct' | 'pct0' | 'mm' | 'eur' | 'int' | 'dec1' | 'dec2' | 'dec3' }
 export type Action = { mes: number; tipo: string } & Record<string, unknown>
 export interface Scenario {
   id: string; nombre: string; descripcion: string; acciones: Action[]; protegido?: boolean

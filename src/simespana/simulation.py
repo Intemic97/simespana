@@ -13,7 +13,13 @@ from . import metrics, policy
 from .economy import Economy
 from .ledger import Ledger
 from .population import generate
+from .beliefs import BeliefModel
 from .social import SocialNetwork
+
+
+# Cambia cuando cambia el modelo: las ejecuciones guardadas con otra versión se marcan como
+# desactualizadas en la pestaña Escenarios (no son comparables con las nuevas).
+MODEL_VERSION = "2026.12-creencias-2"
 
 
 def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
@@ -23,12 +29,14 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
     persons, firms, gov, relations = generate(n_persons, seed, params)
     social = SocialNetwork(persons, [(a, b) for a, b, k in relations if k == "amistad"], seed)
     eco = Economy(persons, firms, gov, params, ledger, seed, relations, social)
+    beliefs = BeliefModel(persons, seed)     # RNG propio: no altera la economía
+    friendships = [(a, b) for a, b, k in relations if k == "amistad"]
 
     db = ledger.db
     meta = {"escenario": scenario.nombre, "descripcion": scenario.descripcion,
             "acciones": json.dumps(scenario.acciones, ensure_ascii=False),
             "personas": n_persons, "meses": months, "semilla": seed,
-            "poblacion_representada": C.ADULT_POPULATION}
+            "poblacion_representada": C.ADULT_POPULATION, "version_modelo": MODEL_VERSION}
     db.executemany("INSERT INTO meta VALUES (?,?)", [(k, str(v)) for k, v in meta.items()])
     db.executemany("INSERT INTO persons VALUES (?,?,?,?,?,?,?,?,?)", [
         (p.id, round(p.age, 2), p.sex, p.region, p.education, p.hours_week, p.shift,
@@ -54,6 +62,14 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
         for row in ledger._tx[start_tx:]:
             totals[row[1]] += row[4]
         m = metrics.compute(eco, totals)
+        follows: dict[int, list[int]] = defaultdict(list)    # a quién sigue cada persona
+        for a, b in social.edges:
+            follows[a].append(b)
+        if month == 0:
+            beliefs.burn_in(eco, follows, eco.links)
+        beliefs.step(eco, follows, eco.links)
+        m.update(beliefs.summary(eco.persons, social.edges + friendships))
+        db.executemany("INSERT INTO belief_month VALUES (?,?,?,?,?,?)", beliefs.rows(eco.persons, month))
         db.execute("INSERT INTO metrics VALUES (?,?)", (month, json.dumps(m, ensure_ascii=False)))
         db.executemany("INSERT INTO person_month VALUES (?,?,?,?,?,?,?,?,?)", [
             (month, p.id, p.status, p.employer, round(p.balance, 2), round(p.income_month, 2),
@@ -68,6 +84,7 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
         if verbose and (month % 6 == 0 or month == months - 1):
             print(f"  mes {month:>3} | paro {m['tasa_paro']:6.1%} | PIB {m['pib_anualizado_mm']:8.0f} mm€"
                   f" | déficit {m['deficit_pct_pib']:6.1%} | Gini riqueza {m['gini_riqueza']:.3f}"
+                  f" | CIS {m['ideologia_cis_media']:.2f}"
                   f" | empresas {m['empresas_activas']}")
     if verbose:
         print(f"  completado en {time.time() - t0:.1f}s → {ledger.path}")

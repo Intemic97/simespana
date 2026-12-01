@@ -101,6 +101,11 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
             if r["employer"]:
                 edges.append({"s": f"P{pid}", "t": r["employer"], "tipo": "trabajo"})
 
+        beliefs = _beliefs_at(db, m)
+        for n in nodes:
+            b = beliefs.get(n["id"])
+            if b:
+                n["econ"], n["cult"], n["sat"] = b
         owners = _firm_owners(db, m)
         for r in db.execute(
                 "SELECT f.id, f.sector, f.region, fm.employees, fm.balance, fm.revenue "
@@ -222,6 +227,11 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
             (acc, acc))]
         for t in recent:
             t["con_nombre"] = names(t["con"])
+        try:
+            creencias = [{"mes": r[0], "econ": r[1], "cult": r[2], "sat": r[3], "trust": r[4]} for r in db.execute(
+                "SELECT month, econ, cult, sat, trust FROM belief_month WHERE id = ? ORDER BY month", (pid,))]
+        except sqlite3.OperationalError:          # ejecuciones anteriores a la fase 3
+            creencias = []
         db.close()
         impuestos = fiscal.person_series(resolve(run), pid)
         # impuestos retenidos o incluidos en otros pagos, como flujos hacia el Estado
@@ -236,6 +246,7 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
                               "estimado": campo == "iva"})
         flows.sort(key=lambda f: -f["total"])
         return {"id": acc, "nombre": person_name(seed, pid, prof["sex"]), "impuestos": impuestos,
+                "creencias": creencias,
                 "sexo": prof["sex"], "edad_inicial": prof["age"], "region": prof["region"],
                 "estudios": prof["education"], "jornada_horas": prof["hours_week"],
                 "turno": prof["shift"], "vivienda": prof["tenure"],
@@ -327,6 +338,14 @@ def _ensure_indexes(path: str, _mtime: float) -> None:
     db.execute("CREATE INDEX IF NOT EXISTS ix_fm_month ON firm_month(month)")
     db.commit()
     db.close()
+
+
+def _beliefs_at(db: sqlite3.Connection, month: int) -> dict[str, tuple[float, float, float]]:
+    try:
+        return {f"P{r[0]}": (r[1], r[2], r[3]) for r in db.execute(
+            "SELECT id, econ, cult, sat FROM belief_month WHERE month = ?", (month,))}
+    except sqlite3.OperationalError:              # ejecuciones anteriores a la fase 3
+        return {}
 
 
 def _seed(db: sqlite3.Connection) -> int:

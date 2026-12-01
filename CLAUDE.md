@@ -61,6 +61,12 @@ src/simespana/
   report.py      informe HTML comparativo (plotly) e historial de una persona
   cli.py         comandos: ejecutar, comparar, persona, buscar, servir
   names.py       nombres sintéticos deterministas por (semilla, id): no tocan el RNG
+  beliefs.py     creencias (fase 3, sin LLM): eje económico y cultural (−1…+1), satisfacción con el
+                 gobierno y confianza. Ancla según el perfil (factor izquierda–derecha común a los
+                 dos ejes, edad, estudios, riqueza, situación, región, intereses) y dinámica mensual
+                 Friedkin-Johnsen con confianza acotada y rebote, más shocks económicos (despido,
+                 contratación, desahucio, IRPF, paro nacional). Rodaje de 36 meses antes del mes 0
+                 para que la base sea estable. RNG propio: no altera la economía. Tabla belief_month.
   social.py      red social genérica (seguidores, dirigida): uso según edad, afinidad por intereses,
                  edad y región, popularidad de cola larga; RNG propio → no altera la economía
                  (test_social_network_does_not_change_economy). En `relations`: kind `sigue_a`,
@@ -133,6 +139,13 @@ comunidades siguen el orden real (Andalucía > Madrid/Cataluña), pero con 2.000
 pequeñas (La Rioja, Cantabria, Ceuta y Melilla) tienen 1–2 empresas y su paro es ruido: para
 análisis regional hay que simular más agentes.
 
+Ideología (base, semilla 42): autoubicación media ≈ 4,8 (CIS ≈ 4,7), desviación ≈ 1,9, estable en
+los 48 meses salvo una deriva lenta a la izquierda por relevo generacional. Pendiente: la forma
+(el CIS concentra mucha gente en el 5) y la homofilia (0,08; en redes reales 0,3–0,5). La
+satisfacción con el gobierno baja con el tiempo (desgaste: los despidos pesan más que las
+contrataciones). `MODEL_VERSION` (simulation.py) marca como desactualizadas las ejecuciones de
+versiones anteriores: súbela al cambiar el modelo.
+
 Vivienda: quien no tiene saldo para el alquiler no paga y acumula deuda; tras `eviction_months`
 (12 por defecto) es desahuciado (vuelve con la familia) y el piso se vuelve a alquilar a alguien
 solvente de la comunidad. Nivel absoluto de desahucios inflado (~5× el real): hay demasiados
@@ -151,9 +164,13 @@ el asterisco de significación del informe.
 1. ✅ Motor económico, historial y escenarios
 2. ✅ Comparativa de políticas (informe HTML)
 3. ✅ Varias semillas por escenario e intervalos en el informe (diferencias emparejadas)
-4. ⏳ **Siguiente propuesto:** Fase 3: creencias e ideología por agente (vector numérico) más reacciones con LLM ante
-   eventos y encuestas mensuales (satisfacción, intención de voto). Calibrar la distribución
-   inicial con datos del CIS.
+4. Fase 3: creencias e ideología por agente (vectores, sin LLM).
+   - ✅ Entrega 1: dos ejes, satisfacción y confianza; influencia social por el grafo; efecto de la
+     economía personal y del país; mapa coloreado por ideología, plano ideológico en la ficha y
+     en el resumen; indicadores de opinión en la comparación de escenarios.
+   - ⏳ Entrega 2: contenidos y campañas en la red social (cascadas, amplificación del algoritmo,
+     influencers) y cámaras de eco (dejar de seguir / seguir por afinidad).
+   - ⏳ Entrega 3: intención de voto por partido y calibración con microdatos del CIS.
 5. ⏳ Fase 4: red social. ✅ Ya existe el grafo de seguidores (social.py). Falta: publicaciones y
    vídeos, difusión, cámaras de eco. Modelos clásicos de opinión (DeGroot, *bounded confidence*) para toda la población y un
    LLM para los agentes "con voz". Se puede valorar OASIS (camel-ai).

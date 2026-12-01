@@ -414,3 +414,16 @@ h2, h3 { margin: 0; }
 .runs-seeds { list-style: none; margin: 6px 0 0 38px; padding: 0; font-size: 12px; }
 .runs-seeds li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .runs-seeds .icon { width: 24px; height: 24px; }
+.plane { position: relative; }
+.plane svg { display: block; width: 100%; height: auto; }
+.plane-bg { fill: var(--surface-2); }
+.plane-axis { stroke: var(--border-strong); stroke-dasharray: 3 3; }
+.plane-q { font-size: 10px; fill: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }
+.plane-ax { font-size: 10.5px; fill: var(--text-2); }
+.plane-trail { fill: none; stroke: var(--text-2); stroke-width: 1.5; stroke-linejoin: round; opacity: .7; }
+.plane-start { fill: var(--surface); stroke: var(--text-2); stroke-width: 1.5; }
+.plane-current { stroke: var(--surface); stroke-width: 2.5; }
+.ideo-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.ideo-head b { font-size: 16px; }
+.ideo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.kv.compact { grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 12.5px; margin-bottom: 8px; }

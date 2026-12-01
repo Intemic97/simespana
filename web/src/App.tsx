@@ -39,7 +39,7 @@ export default function App() {
   const [hovered, setHovered] = useState<GNode | null>(null)
   const [spotlight, setSpotlight] = useState<((n: GNode) => boolean) | null>(null)
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get('panel') as Tab) || 'detalle')
-  const [colorMode, setColorMode] = useState<ColorMode>('situacion')
+  const [colorMode, setColorMode] = useState<ColorMode>(() => (new URLSearchParams(location.search).get('color') as ColorMode) || 'situacion')
   const [sizeMode, setSizeMode] = useState<SizeMode>('uniforme')
   const [edgeTypes, setEdgeTypes] = useState<Set<string>>(new Set())
   const [resetKey, setResetKey] = useState(0)
@@ -287,7 +287,7 @@ export default function App() {
                 edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts}
                 showMap={showMap} setShowMap={setShowMap} />
             ) : !selected ? (
-              <RunSummary run={runInfo} metrics={metrics} data={data} mes={mes ?? undefined} fiscal={fiscal} onSpot={spot} />
+              <RunSummary run={runInfo} metrics={metrics} data={data} mes={mes ?? undefined} fiscal={fiscal} onSpot={spot} theme={theme} />
             ) : selected.startsWith('P') ? (
               <PersonPanel run={run} id={selected} theme={theme} color={selColor} onSelect={select} mes={mes ?? undefined} fiscal={fiscal} />
             ) : selected.startsWith('F') ? (

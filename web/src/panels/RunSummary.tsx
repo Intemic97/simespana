@@ -1,7 +1,9 @@
 import { Fragment } from 'react'
 import type { Fiscal, GNode, GraphData, Metrics, RunInfo } from '../api'
 import { EDGE_TYPES } from '../colors'
-import { eur, int, mm, pct } from '../format'
+import IdeologyPlane from '../IdeologyPlane'
+import type { Theme } from '../colors'
+import { dec, eur, int, mm, pct } from '../format'
 import { BarList, Section, Sparkline } from '../ui'
 
 const KPIS: { key: string; label: string; fmt: (v: number) => string }[] = [
@@ -46,9 +48,18 @@ function partidas(m: Metrics) {
   return [...g.entries()].sort((a, b) => b[1].total - a[1].total)
 }
 
-export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot }: {
+const OPINION: { key: string; label: string; fmt: (v: number) => string }[] = [
+  { key: 'ideologia_cis_media', label: 'Autoubicación media (1–10)', fmt: v => dec(v) },
+  { key: 'ideologia_dispersion', label: 'Polarización (dispersión)', fmt: v => v.toFixed(2).replace('.', ',') },
+  { key: 'ideologia_izquierda', label: 'A la izquierda (< 4,5)', fmt: v => pct(v, 0) },
+  { key: 'ideologia_derecha', label: 'A la derecha (> 6,5)', fmt: v => pct(v, 0) },
+  { key: 'satisfaccion_gobierno', label: 'Satisfacción con el gobierno', fmt: v => pct(v, 0) },
+  { key: 'confianza_institucional', label: 'Confianza institucional', fmt: v => pct(v, 0) },
+]
+
+export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot, theme }: {
   run: RunInfo | undefined; metrics: Metrics[]; data: GraphData | null; mes?: number
-  fiscal: Fiscal | null; onSpot: (pred: ((n: GNode) => boolean) | null) => void
+  fiscal: Fiscal | null; onSpot: (pred: ((n: GNode) => boolean) | null) => void; theme: Theme
 }) {
   const at = mes === undefined ? metrics.length - 1 : Math.min(mes, metrics.length - 1)
   const m = metrics[at]
@@ -88,6 +99,31 @@ export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot }: 
           })}
         </div>
       </Section>
+
+      {m && m.ideologia_cis_media !== undefined && (
+        <Section title="Opinión pública" aside={<span className="muted tiny">homofilia {(m.homofilia_ideologica ?? 0).toFixed(2).replace('.', ',')}</span>}>
+          <div className="kpis">
+            {OPINION.map(k => {
+              const vals = metrics.map(x => Number(x[k.key] ?? 0))
+              return (
+                <div className="kpi" key={k.key}>
+                  <div className="stat-label">{k.label}</div>
+                  <div className="stat-value">{k.fmt(vals[at])}</div>
+                  <Sparkline values={vals} fmt={k.fmt} height={30} marker={at} />
+                </div>
+              )
+            })}
+          </div>
+          {data && (
+            <div style={{ marginTop: 12 }}>
+              <div className="spark-label">Cada punto es una persona · mes {data.mes}</div>
+              <IdeologyPlane theme={theme} size={400}
+                points={data.nodes.filter(n => n.tipo === 'persona' && n.econ !== undefined).map(n => ({ id: n.id, econ: n.econ!, cult: n.cult! }))} />
+            </div>
+          )}
+          <p className="hint block">Dos ejes: económico (redistribución ↔ mercado) y cultural (progresista ↔ conservador); la escala 1–10 los combina, como la autoubicación del CIS. «Homofilia» = parecido ideológico entre personas conectadas (0 = ninguno).</p>
+        </Section>
+      )}
 
       <Section title="Cuentas del Estado" aside={<span className="muted tiny">anualizado · España</span>}>
         <div className="kpis">

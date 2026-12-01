@@ -18,6 +18,7 @@ function fmtKpi(fmt: KpiDef['fmt'], v: number): string {
     case 'eur': return eur(v)
     case 'int': return int(v)
     case 'dec1': return dec(v)
+    case 'dec2': return v.toFixed(2).replace('.', ',')
     case 'dec3': return v.toFixed(3).replace('.', ',')
   }
 }

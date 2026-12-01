@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS firm_month (
     month INTEGER, id INTEGER, employees INTEGER, balance REAL,
     revenue REAL, labor_cost REAL, alive INTEGER);
 CREATE TABLE IF NOT EXISTS metrics (month INTEGER PRIMARY KEY, data TEXT);
+CREATE TABLE IF NOT EXISTS belief_month (
+    month INTEGER, id INTEGER, econ REAL, cult REAL, sat REAL, trust REAL);
+CREATE INDEX IF NOT EXISTS ix_bm_month ON belief_month(month);
+CREATE INDEX IF NOT EXISTS ix_bm_id ON belief_month(id);
 CREATE INDEX IF NOT EXISTS ix_tx_src ON transactions(src);
 CREATE INDEX IF NOT EXISTS ix_tx_dst ON transactions(dst);
 CREATE INDEX IF NOT EXISTS ix_ev_agent ON events(agent);

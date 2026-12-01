@@ -21,6 +21,21 @@ export function bytes(b: number): string {
   return `${int(b / 1e3)} kB`
 }
 
+/** escala de autoubicación del CIS (1 = extrema izquierda, 10 = extrema derecha) */
+export const cisScale = (econ: number, cult: number) => Math.min(10, Math.max(1, 5.5 + 4.5 * (0.5 * econ + 0.5 * cult)))
+
+export function ideologyLabel(cis: number): string {
+  if (cis < 2.5) return 'Extrema izquierda'
+  if (cis < 4.25) return 'Izquierda'
+  if (cis < 5) return 'Centro-izquierda'
+  if (cis < 6) return 'Centro'
+  if (cis < 6.75) return 'Centro-derecha'
+  if (cis < 8.5) return 'Derecha'
+  return 'Extrema derecha'
+}
+export const econLabel = (v: number) => v < -0.5 ? 'muy redistributivo' : v < -0.15 ? 'redistributivo' : v <= 0.15 ? 'mixto' : v <= 0.5 ? 'liberal' : 'muy liberal'
+export const cultLabel = (v: number) => v < -0.5 ? 'muy progresista' : v < -0.15 ? 'progresista' : v <= 0.15 ? 'moderado' : v <= 0.5 ? 'conservador' : 'muy conservador'
+
 export const mesLabel = (m: number) => `mes ${m}`
 
 export const SITUACION: Record<string, string> = {
