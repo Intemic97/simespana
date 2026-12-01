@@ -15,16 +15,16 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import fiscal
+from . import escenarios, fiscal
 from .names import firm_name, ministry_name, person_name
 
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 
-def create_app(runs_dir: str | Path = "runs") -> FastAPI:
+def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scenarios") -> FastAPI:
     root = Path(runs_dir).resolve()
     app = FastAPI(title="SimEspaña API")
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"],
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "DELETE"],
                        allow_headers=["*"])
 
     def resolve(run: str) -> Path:
@@ -290,6 +290,8 @@ def create_app(runs_dir: str | Path = "runs") -> FastAPI:
             (last, acc))]
         db.close()
         return {"id": acc, "nombre": ministry_name(key), "serie": serie, "plantilla": staff}
+
+    escenarios.register(app, root, scenarios_dir)
 
     if WEB_DIST.exists():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")

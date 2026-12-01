@@ -48,6 +48,7 @@ def main(argv: list[str] | None = None) -> None:
 
     s = sub.add_parser("servir", help="API y interfaz web para explorar las ejecuciones")
     s.add_argument("--runs", default="runs", help="directorio con las .db")
+    s.add_argument("--escenarios", default="scenarios", help="directorio con los escenarios JSON")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--puerto", type=int, default=8000)
 
@@ -71,7 +72,7 @@ def main(argv: list[str] | None = None) -> None:
         import uvicorn
 
         from .api import create_app
-        uvicorn.run(create_app(a.runs), host=a.host, port=a.puerto)
+        uvicorn.run(create_app(a.runs, a.escenarios), host=a.host, port=a.puerto)
     elif a.cmd == "buscar":
         db = sqlite3.connect(a.db)
         last = db.execute("SELECT MAX(month) FROM person_month").fetchone()[0]

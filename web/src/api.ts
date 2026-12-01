@@ -135,3 +135,55 @@ export const api = {
   firm: (run: string, id: string) => get<FirmDetail>(`firm/${id.slice(1)}`, { run }),
   ministry: (run: string, id: string) => get<MinistryDetail>(`ministry/${id.slice(4)}`, { run }),
 }
+
+// ---------------------------------------------------------------- escenarios
+export interface Lever {
+  key: string; grupo: string; etiqueta: string; ayuda?: string; unidad: string
+  tipo: string; campo: string; extra?: Record<string, unknown>; escala?: number
+  defecto: number | null; nullable?: boolean; min: number; max: number; paso: number
+}
+export interface KpiDef { key: string; etiqueta: string; fmt: 'pct' | 'pct0' | 'mm' | 'eur' | 'int' | 'dec1' | 'dec3' }
+export type Action = { mes: number; tipo: string } & Record<string, unknown>
+export interface Scenario {
+  id: string; nombre: string; descripcion: string; acciones: Action[]; protegido?: boolean
+  simulaciones?: { semillas: number[]; desactualizadas: number; personas: number | null; runs: string[] }
+}
+export interface Job {
+  id: string; escenario: string; estado: 'en_cola' | 'ejecutando' | 'terminado' | 'error'
+  error: string | null; progreso: number; inicio: number | null; fin: number | null
+  tareas: { escenario: string; semillas: number }[]
+}
+export interface Comparison {
+  base: { id: string; nombre: string; semillas: number[] }
+  escenario: { id: string; nombre: string; semillas: number[] }
+  emparejado: boolean; semillas_comunes: number; meses: number; cola_meses: number
+  kpis: (KpiDef & {
+    base: { media: number; ic: number | null }
+    escenario: { media: number; ic: number | null }
+    diferencia: { media: number; ic: number | null; significativa: boolean; relativa: number | null }
+    serie: { media: number[]; ic: (number | null)[] }
+  })[]
+}
+
+async function send<T>(method: 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  const r = await fetch(`/api/${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+  })
+  if (!r.ok) {
+    let msg = await r.text()
+    try { msg = JSON.parse(msg).detail ?? msg } catch { /* texto plano */ }
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
+  }
+  return r.json() as Promise<T>
+}
+
+export const scenariosApi = {
+  levers: () => get<{ palancas: Lever[]; kpis: KpiDef[] }>('levers'),
+  list: () => get<Scenario[]>('scenarios'),
+  save: (s: Partial<Scenario> & { nombre: string; acciones: Action[] }) => send<Scenario>('POST', 'scenarios', s),
+  remove: (id: string) => send<{ ok: boolean }>('DELETE', `scenarios/${id}`),
+  simulate: (escenario: string, semillas: number, personas = 2000) =>
+    send<Job>('POST', 'simulations', { escenario, semillas, personas }),
+  jobs: () => get<Job[]>('simulations'),
+  compare: (escenario: string, base = 'base') => get<Comparison>('compare', { escenario, base }),
+}

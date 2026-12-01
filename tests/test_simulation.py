@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import sqlite3
 
 import pytest
@@ -259,3 +260,42 @@ def test_rent_cap_action():
     rents = [p.rent for p in eco.persons if p.tenure == "alquiler"]
     assert rents and max(rents) <= 600          # también tras la actualización anual por IPC
     assert eco.params.eviction_months == 3
+
+
+def test_scenarios_api_end_to_end(tmp_path):
+    import shutil
+    import time as _t
+
+    from fastapi.testclient import TestClient
+
+    from simespana.api import create_app
+    scen = tmp_path / "scenarios"
+    scen.mkdir()
+    shutil.copy(Path(__file__).parent.parent / "scenarios" / "base.json", scen / "base.json")
+    c = TestClient(create_app(tmp_path / "runs", scen))
+    assert any(lv["key"] == "tope_alquiler" for lv in c.get("/api/levers").json()["palancas"])
+    assert c.post("/api/scenarios", json={"id": "base", "nombre": "x", "acciones": []}).status_code == 400
+    bad = c.post("/api/scenarios", json={"nombre": "Malo", "acciones": [{"mes": 0, "tipo": "inventado"}]})
+    assert bad.status_code == 400
+    s = c.post("/api/scenarios", json={"nombre": "Recorte en Sanidad", "acciones": [
+        {"mes": 1, "tipo": "presupuesto_ministerio", "ministerio": "sanidad", "cambio_pct": -40}]}).json()
+    assert s["id"] == "recorte_en_sanidad"
+    job = c.post("/api/simulations", json={"escenario": s["id"], "semillas": 2, "personas": 200,
+                                            "meses": 3}).json()
+    assert [t["escenario"] for t in job["tareas"]] == ["base", "recorte_en_sanidad"]
+    for _ in range(300):
+        st = next(j for j in c.get("/api/simulations").json() if j["id"] == job["id"])
+        if st["estado"] in ("terminado", "error"):
+            break
+        _t.sleep(0.2)
+    assert st["estado"] == "terminado", st
+    lst = {x["id"]: x for x in c.get("/api/scenarios").json()}
+    assert lst["recorte_en_sanidad"]["simulaciones"]["semillas"] == [42, 43]
+    cmp = c.get("/api/compare", params={"escenario": s["id"]}).json()
+    assert cmp["emparejado"] and cmp["meses"] == 3
+    emp = next(k for k in cmp["kpis"] if k["key"] == "empleo_publico")
+    assert emp["diferencia"]["media"] < 0
+    # al cambiar el escenario, sus simulaciones quedan desactualizadas
+    c.post("/api/scenarios", json={"id": s["id"], "nombre": "Recorte en Sanidad", "acciones": []})
+    lst = {x["id"]: x for x in c.get("/api/scenarios").json()}
+    assert lst[s["id"]]["simulaciones"]["semillas"] == [] and lst[s["id"]]["simulaciones"]["desactualizadas"] == 2

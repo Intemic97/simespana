@@ -66,6 +66,11 @@ src/simespana/
                  (test_social_network_does_not_change_economy). En `relations`: kind `sigue_a`,
                  a = seguidor, b = seguido. NO va en `Economy.links` (lo usa la economía).
   api.py         API FastAPI de solo lectura sobre runs/*.db (grafo, fichas, métricas, fiscal)
+  escenarios.py  API de escenarios para la web: catálogo de palancas (unidades legibles → acción del
+                 motor), guardar/borrar scenarios/*.json, cola de simulaciones en segundo plano
+                 (runs/escenarios/<id>/sim_s<semilla>.db; progreso = filas de `metrics` escritas) y
+                 comparación de agregados con la base (cola de 12 meses, IC 95 %, emparejada por semilla).
+                 Una ejecución está desactualizada si sus acciones difieren del JSON actual.
   fiscal.py      qué paga y recibe cada persona del Estado, mes a mes, reconstruido del ledger
                  (IRPF y cotizaciones del detalle de la nómina, IVA con el tipo efectivo del mes);
                  personas + Sociedades = recaudación (lo comprueba un test)
@@ -165,7 +170,10 @@ el asterisco de significación del informe.
    - ✅ Red social genérica (≈15.000 seguimientos con 2.000 agentes; ~70 % usa redes), colorear y
      dimensionar por seguidores; el vecindario solo muestra aristas entre niveles consecutivos.
    - ⏳ Pendiente: filtros por región, mapa coropleta por CCAA.
-   - ⏳ Hito 3: panel de escenarios (editor de acciones, lanzar simulaciones con N semillas).
+   - ✅ Hito 3a: pestaña Escenarios: lista, editor por palancas (impuestos, gasto por ministerio,
+     SMI, pensiones, IMV, jubilación, tope de alquiler, tiempo de desocupación, IPC) con mes de
+     entrada en vigor, simulación con N semillas (y la base si falta) y comparación de agregados.
+   - ⏳ Hito 3b: comparación persona a persona (mapa de ganadores y perdedores, ficha comparada).
    - ⏳ Hito 4 (con la fase 3): colorear por ideología y ver la evolución de las creencias.
 
 ## Riesgos a tener presentes en las fases con LLM

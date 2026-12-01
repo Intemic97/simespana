@@ -9,10 +9,11 @@ import Timeline from './Timeline'
 import { MinistryPanel, FirmPanel } from './panels/OrgPanels'
 import PersonPanel from './panels/PersonPanel'
 import RunSummary from './panels/RunSummary'
+import Scenarios from './panels/Scenarios'
 import ViewPanel from './panels/ViewPanel'
 import { ErrorBoundary, Loading } from './ui'
 
-type Tab = 'detalle' | 'vista'
+type Tab = 'detalle' | 'vista' | 'escenarios'
 
 function useTheme(): [Theme, () => void] {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -37,7 +38,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(() => decodeURIComponent(location.hash.slice(1)) || null)
   const [hovered, setHovered] = useState<GNode | null>(null)
   const [spotlight, setSpotlight] = useState<((n: GNode) => boolean) | null>(null)
-  const [tab, setTab] = useState<Tab>('detalle')
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get('panel') as Tab) || 'detalle')
   const [colorMode, setColorMode] = useState<ColorMode>('situacion')
   const [sizeMode, setSizeMode] = useState<SizeMode>('uniforme')
   const [edgeTypes, setEdgeTypes] = useState<Set<string>>(new Set())
@@ -62,6 +63,9 @@ export default function App() {
   useEffect(() => {
     history.replaceState(null, '', selected ? `#${encodeURIComponent(selected)}` : location.pathname + location.search)
   }, [selected])
+
+  const refreshRuns = useCallback(() => { api.runs().then(setRuns).catch(() => {}) }, [])
+  const openRun = useCallback((r: string) => { refreshRuns(); setRun(r); setTab('detalle'); setSelected(null) }, [refreshRuns])
 
   useEffect(() => {
     api.runs().then(rs => {
@@ -175,7 +179,12 @@ export default function App() {
         <div className="run-select">
           <FlaskConical size={15} />
           <select value={run} onChange={e => setRun(e.target.value)}>
-            {runs.map(r => <option key={r.id} value={r.id}>{r.escenario} · semilla {r.semilla} — {r.id}</option>)}
+            {[...new Set(runs.map(r => r.id.includes('/') ? r.id.slice(0, r.id.lastIndexOf('/')) : ''))].map(dir => (
+              <optgroup key={dir} label={dir ? `runs/${dir}` : 'runs'}>
+                {runs.filter(r => (r.id.includes('/') ? r.id.slice(0, r.id.lastIndexOf('/')) : '') === dir).map(r =>
+                  <option key={r.id} value={r.id}>{r.escenario} · semilla {r.semilla}</option>)}
+              </optgroup>
+            ))}
           </select>
         </div>
 
@@ -257,15 +266,17 @@ export default function App() {
           )}
         </div>
 
-        <aside className="panel">
+        <aside className={`panel ${tab === 'escenarios' ? 'wide' : ''}`}>
           <nav className="tabs">
             <button className={tab === 'detalle' ? 'on' : ''} onClick={() => setTab('detalle')}><Info size={14} />Detalle</button>
             <button className={tab === 'vista' ? 'on' : ''} onClick={() => setTab('vista')}><SlidersHorizontal size={14} />Vista</button>
-            <button disabled title="Próximamente: editor de escenarios y simulaciones"><FlaskConical size={14} />Escenarios<span className="soon">pronto</span></button>
+            <button className={tab === 'escenarios' ? 'on' : ''} onClick={() => setTab('escenarios')}><FlaskConical size={14} />Escenarios</button>
             {selected && tab === 'detalle' && <button className="close" onClick={() => setSelected(null)} title="Cerrar ficha"><X size={15} /></button>}
           </nav>
           <div className="panel-body"><ErrorBoundary resetKey={`${tab}|${selected}|${run}`}>
-            {tab === 'vista' ? (
+            {tab === 'escenarios' ? (
+              <Scenarios onOpenRun={openRun} onRunsChanged={refreshRuns} />
+            ) : tab === 'vista' ? (
               <ViewPanel theme={theme} colorMode={colorMode} setColorMode={setColorMode} sizeMode={sizeMode} setSizeMode={setSizeMode}
                 edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts}
                 showMap={showMap} setShowMap={setShowMap} />

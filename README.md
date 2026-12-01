@@ -66,7 +66,12 @@ unidos por relaciones de trabajo, familia, amistad, alquiler y propiedad. Se pue
 mapa de España o como red de fuerzas. En la pestaña **Vista** se elige la variable que da color
 a los nodos: situación laboral, riqueza, renta, edad, comunidad autónoma, estudios, vivienda o
 sexo. Al hacer clic en un nodo, el panel derecho muestra su ficha: perfil, gustos, evolución del
-saldo, relaciones, flujos de dinero por contraparte e historial de eventos. Para desarrollar la
+saldo, relaciones, flujos de dinero por contraparte e historial de eventos.
+
+La pestaña **Escenarios** permite crear políticas moviendo palancas (impuestos, presupuesto de
+cada ministerio, SMI, pensiones, IMV, edad de jubilación, precio máximo del alquiler, tiempo de
+desocupación antes del desahucio, IPC), simularlas con varias semillas en segundo plano y
+compararlas con la base: diferencia de cada indicador con su IC 95 %, emparejada por semilla. Para desarrollar la
 interfaz: `cd web && npm run dev`, con la API en marcha.
 
 ## Qué se modela
