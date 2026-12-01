@@ -35,6 +35,8 @@ CREATE INDEX IF NOT EXISTS ix_tx_dst ON transactions(dst);
 CREATE INDEX IF NOT EXISTS ix_ev_agent ON events(agent);
 CREATE INDEX IF NOT EXISTS ix_ev_other ON events(other);
 CREATE INDEX IF NOT EXISTS ix_pm_id ON person_month(id);
+CREATE INDEX IF NOT EXISTS ix_pm_month ON person_month(month);
+CREATE INDEX IF NOT EXISTS ix_fm_month ON firm_month(month);
 """
 
 

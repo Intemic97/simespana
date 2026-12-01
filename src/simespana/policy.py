@@ -11,7 +11,9 @@ Formato JSON:
 }
 
 Tipos de acción admitidos:
+  irpf_tramo               tramo (0–5), nuevo  (tipo de ese tramo, p. ej. 0.30)
   irpf_tipos               delta_puntos, [desde_tramo]  (0 = primer tramo)
+  iva_tipo                 tipo_iva (general | reducido | alimentacion), nuevo
   iva                      sector ("*" = todos), nuevo | delta_puntos
   sociedades               nuevo
   cotizacion_empresa       nuevo
@@ -23,6 +25,8 @@ Tipos de acción admitidos:
   imv                      nuevo
   edad_jubilacion          nueva
   ipc                      nuevo  (inflación anual)
+  tope_alquiler            maximo_mensual (€/mes; null = sin tope)
+  plazo_desahucio          meses (de impago antes del desahucio)
 """
 from __future__ import annotations
 
@@ -30,7 +34,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import MINISTRIES, SECTORS
+from .config import MINISTRIES, SECTORS, VAT_GROUPS
 
 
 @dataclass
@@ -56,7 +60,8 @@ class Scenario:
 
 VALID = {"irpf_tipos", "iva", "sociedades", "cotizacion_empresa", "cotizacion_trabajador",
          "smi", "pensiones_revalorizacion", "salarios_publicos", "presupuesto_ministerio",
-         "imv", "edad_jubilacion", "ipc"}
+         "imv", "edad_jubilacion", "ipc", "tope_alquiler", "plazo_desahucio",
+         "irpf_tramo", "iva_tipo"}
 
 
 def validate(a: dict) -> None:
@@ -66,6 +71,10 @@ def validate(a: dict) -> None:
     if t == "presupuesto_ministerio" and a.get("ministerio") not in MINISTRIES:
         raise ValueError(f"Ministerio desconocido: {a.get('ministerio')!r}. "
                          f"Válidos: {list(MINISTRIES)}")
+    if t == "irpf_tramo" and a.get("tramo") not in range(6):
+        raise ValueError(f"Tramo de IRPF no válido: {a.get('tramo')!r} (0–5)")
+    if t == "iva_tipo" and a.get("tipo_iva") not in VAT_GROUPS:
+        raise ValueError(f"Tipo de IVA no válido: {a.get('tipo_iva')!r}. Válidos: {list(VAT_GROUPS)}")
     if t == "iva" and a.get("sector", "*") != "*" and a["sector"] not in SECTORS:
         raise ValueError(f"Sector desconocido: {a['sector']!r}. Válidos: {list(SECTORS)}")
 
@@ -77,6 +86,12 @@ def apply(action: dict, economy) -> None:
         d, start = action["delta_puntos"] / 100, int(action.get("desde_tramo", 0))
         pr.irpf_brackets = [(u, max(0.0, r + d) if i >= start else r)
                             for i, (u, r) in enumerate(pr.irpf_brackets)]
+    elif t == "irpf_tramo":
+        i, rate = int(action["tramo"]), float(action["nuevo"])
+        pr.irpf_brackets = [(u, rate if k == i else r) for k, (u, r) in enumerate(pr.irpf_brackets)]
+    elif t == "iva_tipo":
+        for s in VAT_GROUPS[action["tipo_iva"]]:
+            pr.vat_rates[s] = float(action["nuevo"])
     elif t == "iva":
         sectors = list(SECTORS) if action.get("sector", "*") == "*" else [action["sector"]]
         for s in sectors:
@@ -109,4 +124,13 @@ def apply(action: dict, economy) -> None:
         pr.retirement_age = action["nueva"]
     elif t == "ipc":
         pr.cpi_annual = action["nuevo"]
+    elif t == "tope_alquiler":
+        cap = action.get("maximo_mensual")
+        pr.rent_cap_monthly = None if cap is None else float(cap)
+        if cap is not None:
+            for p in economy.persons:
+                if p.tenure == "alquiler" and p.rent > cap:
+                    p.rent = round(float(cap), 2)
+    elif t == "plazo_desahucio":
+        pr.eviction_months = int(action["meses"])
     economy.ledger.event(economy.month, "politica", "GOV", None, action)

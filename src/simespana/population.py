@@ -58,6 +58,7 @@ def generate(n: int, seed: int, params: C.Params):
         lo, hi, _ = C.AGE_BINS[rng.choice(len(C.AGE_BINS),
                                           p=np.array([b[2] for b in C.AGE_BINS]))]
         age = float(rng.integers(lo, hi + 1)) + rng.random()
+        region = _choice(rng, regions)
         edu = _choice(rng, {k: v[0] for k, v in C.EDUCATION.items()})
         if age < 25 and edu == "superior" and rng.random() < 0.5:
             edu = "media"
@@ -69,12 +70,13 @@ def generate(n: int, seed: int, params: C.Params):
             status = INACTIVO
         else:
             u = C.YOUTH_UNEMPLOYMENT_RATE if age < 25 else C.UNEMPLOYMENT_RATE * 0.82
-            status = PARADO if rng.random() < u else EMPLEADO
+            u *= C.REGION_UNEMPLOYMENT[region] / C.UNEMPLOYMENT_RATE
+            status = PARADO if rng.random() < min(0.9, u) else EMPLEADO
 
         prefs = rng.dirichlet(np.array(list(C.CONSUMPTION_SHARES.values())) * 40)
         p = Person(
             id=i, age=age, sex="mujer" if rng.random() < 0.515 else "hombre",
-            region=_choice(rng, regions), education=edu, status=status,
+            region=region, education=edu, status=status,
             balance=round(C.MEDIAN_INITIAL_BALANCE * rng.lognormal(0, 1.1)
                           * (1 + max(0, age - 30) / 40), 2),
             hours_week=int(rng.choice([40, 40, 40, 37, 30, 20])),
@@ -105,27 +107,46 @@ def generate(n: int, seed: int, params: C.Params):
         gov.employees[m].append(p.id)
     gov.base_headcount = {m: len(v) for m, v in gov.employees.items()}
 
-    # --- Empresas -----------------------------------------------------------------
+    # --- Empresas ---------------------------------------------------------------------
+    # Se reparten entre comunidades en proporción a los ocupados del sector privado; el
+    # dueño se busca entre las personas con más ahorro de esa misma comunidad.
     n_firms = max(len(C.SECTORS), n // C.PERSONS_PER_FIRM)
     sector_w = {s: v[0] for s, v in C.SECTORS.items()}
     sizes = rng.pareto(1.2, n_firms) + 1
+    workers_by_region: dict[str, int] = {}
+    for p in private:
+        workers_by_region[p.region] = workers_by_region.get(p.region, 0) + 1
+    rich = sorted(persons, key=lambda q: -q.balance)
+    # cuotas por comunidad (resto mayor) para que las regiones pequeñas no dependan del azar
+    total_w = sum(workers_by_region.values()) or 1
+    quota = {r: n_firms * w / total_w for r, w in workers_by_region.items()}
+    seats = {r: int(q) for r, q in quota.items()}
+    for r in sorted(quota, key=lambda r: -(quota[r] - seats[r]))[: n_firms - sum(seats.values())]:
+        seats[r] += 1
+    firm_regions = [r for r, k in seats.items() for _ in range(k)] or [_choice(rng, regions)] * n_firms
+    rng.shuffle(firm_regions)
     firms: list[Firm] = []
-    candidates_owner = sorted(persons, key=lambda q: -q.balance)[: max(n_firms * 3, 1)]
     for j in range(n_firms):
         sector = list(C.SECTORS)[j] if j < len(C.SECTORS) else _choice(rng, sector_w)
-        owner = candidates_owner[int(rng.integers(len(candidates_owner)))]
-        f = Firm(id=j, sector=sector, region=owner.region, owner=owner.id, balance=0.0,
+        region = firm_regions[j]
+        local = [q for q in rich if q.region == region][:max(3, len(rich) // 20)]
+        pool = local or rich[: max(n_firms * 3, 1)]
+        owner = pool[int(rng.integers(len(pool)))]
+        f = Firm(id=j, sector=sector, region=region, owner=owner.id, balance=0.0,
                  wage_level=float(rng.lognormal(0, 0.15)))
         firms.append(f)
         if owner.firm_owned is None:
             owner.firm_owned = j
-    # asignar trabajadores privados a empresas del sector, con peso por tamaño
-    by_sector: dict[str, list[int]] = {}
+    # cada trabajador, en una empresa de su comunidad (con peso por tamaño); una parte
+    # trabaja fuera (desplazados o en remoto) o no hay empresas en su comunidad
+    by_region: dict[str, list[int]] = {}
     for f in firms:
-        by_sector.setdefault(f.sector, []).append(f.id)
+        by_region.setdefault(f.region, []).append(f.id)
+    all_ids = [f.id for f in firms]
     for p in private:
-        sector = _choice(rng, sector_w)
-        ids = by_sector.get(sector) or [f.id for f in firms]
+        ids = by_region.get(p.region)
+        if not ids or rng.random() < C.REMOTE_WORK_SHARE:
+            ids = all_ids
         w = sizes[ids] / sizes[ids].sum()
         f = firms[ids[rng.choice(len(ids), p=w)]]
         f.employees.append(p.id)

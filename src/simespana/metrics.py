@@ -23,6 +23,7 @@ def compute(economy, tx_totals: dict[str, float]) -> dict:
     incomes = np.array([p.income_month for p in persons])
     employed = sum(p.status == EMPLEADO for p in persons)
     unemployed = sum(p.status == PARADO for p in persons)
+    tenants = [p for p in persons if p.tenure == "alquiler"]
 
     consumption = tx_totals.get("consumo", 0.0)
     public_payroll = sum(v for k, v in gov.spending_month.items() if k.startswith("personal:"))
@@ -63,4 +64,9 @@ def compute(economy, tx_totals: dict[str, float]) -> dict:
         "ingresos_por_tipo": {k: round(v * 12 * scale / bn, 2) for k, v in gov.revenue_month.items()},
         "gastos_por_tipo": {k: round(v * 12 * scale / bn, 2) for k, v in gov.spending_month.items()},
         "presupuesto_ministerios": dict(economy.params.ministry_budget),
+        "inquilinos": len(tenants),
+        "alquiler_medio": round(float(np.mean([p.rent for p in tenants])), 2) if tenants else 0.0,
+        "hogares_impago": sum(p.months_arrears > 0 for p in tenants),
+        "desahucios_mes": economy.evictions_month,
+        "pisos_vacios": len(economy.vacant),
     }

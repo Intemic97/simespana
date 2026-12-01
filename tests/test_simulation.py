@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import sqlite3
 
 import pytest
@@ -97,3 +98,229 @@ def test_all_example_scenarios_valid():
     from pathlib import Path
     for f in (Path(__file__).parent.parent / "scenarios").glob("*.json"):
         policy.Scenario.load(f)
+
+
+def test_mean_ci():
+    import numpy as np
+    m, h = report.mean_ci(np.array([[1.0], [2.0], [3.0]]))
+    assert m[0] == pytest.approx(2.0)
+    assert h[0] == pytest.approx(4.303 * 1.0 / np.sqrt(3))
+    _, h1 = report.mean_ci(np.array([[5.0]]))
+    assert np.isnan(h1[0])
+
+
+def test_multi_seed_paired_report(tmp_path):
+    seeds = [11, 12, 13]
+    base = simulation.run_many(policy.Scenario(), seeds, tmp_path / "base.db", 200, 4,
+                               workers=2, verbose=False)
+    sc = policy.Scenario("Recorte", "", [
+        {"mes": 1, "tipo": "presupuesto_ministerio", "ministerio": "sanidad", "cambio_pct": -50}])
+    alt = simulation.run_many(sc, seeds, tmp_path / "alt.db", 200, 4, workers=2, verbose=False)
+    assert [p.name for p in base] == ["base_s11.db", "base_s12.db", "base_s13.db"]
+    groups = report.group_runs(base + alt)
+    assert [g["semillas"] for g in groups] == [seeds, seeds]
+    # misma semilla y sin cambios hasta el mes 1 → diferencia emparejada exactamente 0 en el mes 0
+    d, paired = report.diff_samples(groups[1], groups[0], "tasa_paro")
+    assert paired and d.shape == (3, 4) and (d[:, 0] == 0).all()
+    # el recorte reduce el empleo público con certeza
+    m, h, n, paired = report.diff_ci(groups[1], groups[0], "empleo_publico", tail=True)
+    assert paired and n == 3 and m < 0
+    html_ = report.compare_html(base + alt, tmp_path / "c.html").read_text(encoding="utf-8")
+    assert "IC 95" in html_ and "Diferencia con" in html_
+
+
+def test_names_are_deterministic():
+    from simespana.names import firm_name, person_name
+    assert person_name(42, 7, "mujer") == person_name(42, 7, "mujer")
+    assert person_name(42, 7, "mujer") != person_name(43, 7, "mujer")
+    assert len(person_name(42, 7, "hombre").split()) >= 3
+    assert firm_name(42, 3, "hosteleria").endswith(("S.L.", "S.A.", "S.Coop."))
+
+
+def test_api(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from simespana.api import create_app
+    simulation.run(policy.Scenario(), 300, 4, seed=5, db_path=tmp_path / "sub" / "r.db",
+                   verbose=False)
+    c = TestClient(create_app(tmp_path))
+    runs = c.get("/api/runs").json()
+    assert [r["id"] for r in runs] == ["sub/r.db"]
+    g = c.get("/api/graph", params={"run": "sub/r.db", "mes": 2}).json()
+    ids = {n["id"] for n in g["nodes"]}
+    assert g["mes"] == 2 and {n["tipo"] for n in g["nodes"]} >= {"persona", "empresa"}
+    assert all(e["s"] in ids and e["t"] in ids for e in g["edges"])
+    assert {"trabajo", "amistad"} <= {e["tipo"] for e in g["edges"]}
+    worker = next(e for e in g["edges"] if e["tipo"] == "trabajo")
+    p = c.get(f"/api/person/{worker['s'][1:]}", params={"run": "sub/r.db"}).json()
+    assert p["nombre"] and len(p["serie"]) == 4
+    assert any(f["tipo"] == "nomina" for f in p["flujos"])
+    if worker["t"].startswith("F"):
+        f = c.get(f"/api/firm/{worker['t'][1:]}", params={"run": "sub/r.db"}).json()
+        assert f["impuestos"] and all(r["irpf_retenido"] >= 0 for r in f["impuestos"])
+        for r in f["impuestos"]:          # Sociedades = tipo × beneficio (ventas − coste laboral)
+            m = next(x for x in f["serie"] if x["mes"] == r["mes"])
+            assert r["sociedades"] == pytest.approx(max(0, m["ventas"] - m["coste_laboral"]) * 0.25, abs=0.05)
+    else:
+        f = c.get(f"/api/ministry/{worker['t'][4:]}", params={"run": "sub/r.db"}).json()
+    assert any(s["id"] == worker["s"] for s in f["plantilla"])
+    assert len(c.get("/api/metrics", params={"run": "sub/r.db"}).json()) == 4
+    assert c.get("/api/graph", params={"run": "../etc/passwd.db"}).status_code == 404
+
+
+def test_fiscal_reconciles_with_state_revenue(tmp_path):
+    """Lo atribuido a las personas + Sociedades = lo que recauda el Estado."""
+    from simespana import fiscal
+    db = tmp_path / "r.db"
+    simulation.run(policy.Scenario(), 300, 6, seed=9, db_path=db, verbose=False)
+    con = sqlite3.connect(db)
+    for m in (2, 5):
+        incomes = dict(con.execute("SELECT id, income FROM person_month WHERE month=?", (m,)))
+        s = fiscal.month_summary(db, m, incomes)
+        metrics = json.loads(con.execute("SELECT data FROM metrics WHERE month=?", (m,)).fetchone()[0])
+        k = 12 * s["escala"] / 1e9
+        assert s["recaudacion"]["total"] * k == pytest.approx(metrics["ingresos_publicos_mm"], abs=0.05)
+        assert (s["atribuido_personas"] + s["recaudacion"]["sociedades"]) == pytest.approx(
+            s["recaudacion"]["total"], rel=0.01)
+        assert sum(t["personas"] for t in s["tramos"]) == len(incomes)
+    serie = fiscal.person_series(db, int(con.execute(
+        "SELECT dst FROM transactions WHERE kind='nomina' LIMIT 1").fetchone()[0][1:]))
+    assert any(r["irpf_trabajo"] > 0 and r["iva"] > 0 for r in serie)
+
+
+def test_social_network_does_not_change_economy(tmp_path):
+    """La red social usa su propio RNG: con y sin ella, la economía es idéntica."""
+    from simespana.economy import Economy
+    from simespana.ledger import Ledger
+    from simespana.population import generate
+    from simespana.social import SocialNetwork
+
+    def balances(with_social: bool):
+        params = C.Params()
+        persons, firms, gov, rel = generate(300, 4, params)
+        social = SocialNetwork(persons, [(a, b) for a, b, k in rel if k == "amistad"], 4) \
+            if with_social else None
+        eco = Economy(persons, firms, gov, params, Ledger(None), 4, rel, social)
+        for m in range(14):
+            eco.month = m
+            eco.step()
+            eco.ledger.flush()
+        return [p.balance for p in eco.persons], social
+
+    plain, _ = balances(False)
+    social_b, social = balances(True)
+    assert plain == social_b
+    assert len(social.edges) > 300 and all(a != b for a, b in social.edges)
+    assert len(set(social.edges)) == len(social.edges)
+
+
+def test_api_social_edges(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from simespana.api import create_app
+    simulation.run(policy.Scenario(), 300, 3, seed=5, db_path=tmp_path / "r.db", verbose=False)
+    c = TestClient(create_app(tmp_path))
+    g = c.get("/api/graph", params={"run": "r.db"}).json()
+    soc = [e for e in g["edges"] if e["tipo"] == "red_social"]
+    assert soc
+    nodes = {n["id"]: n for n in g["nodes"]}
+    target = soc[0]["t"]
+    assert nodes[target]["seguidores"] == sum(e["t"] == target for e in soc)
+    p = c.get(f"/api/person/{target[1:]}", params={"run": "r.db"}).json()
+    assert any(r["tipo"] == "seguidor" and r["id"] == soc[0]["s"] for r in p["relaciones"])
+
+
+def _small_economy(seed=3, n=300):
+    from simespana.economy import Economy
+    from simespana.ledger import Ledger
+    from simespana.population import generate
+    params = C.Params()
+    persons, firms, gov, rel = generate(n, seed, params)
+    return Economy(persons, firms, gov, params, Ledger(None), seed, rel)
+
+
+def test_eviction_after_unpaid_months():
+    eco = _small_economy()
+    eco.params.eviction_months = 2
+    t = next(p for p in eco.persons if p.tenure == "alquiler" and p.status != "empleado")
+    landlord = t.landlord
+    for m in range(5):
+        eco.month = m
+        t.balance = -50_000.0           # no puede pagar nunca
+        eco.rents()
+        eco.ledger.flush()
+        if t.tenure != "alquiler":
+            break
+    assert t.tenure == "cedida" and t.landlord is None and m == 2   # 3.er mes sin pagar
+    assert t.id not in eco.persons[landlord].tenants
+    kinds = [r[0] for r in eco.ledger.db.execute("SELECT kind FROM events WHERE agent=?", (t.account,))]
+    assert "impago_alquiler" in kinds and "desahucio" in kinds
+
+
+def test_rent_cap_action():
+    eco = simulation.run(policy.Scenario("t", "", [
+        {"mes": 1, "tipo": "tope_alquiler", "maximo_mensual": 600},
+        {"mes": 1, "tipo": "plazo_desahucio", "meses": 3}]), 300, 14, seed=2, verbose=False)
+    rents = [p.rent for p in eco.persons if p.tenure == "alquiler"]
+    assert rents and max(rents) <= 600          # también tras la actualización anual por IPC
+    assert eco.params.eviction_months == 3
+
+
+def test_scenarios_api_end_to_end(tmp_path):
+    import shutil
+    import time as _t
+
+    from fastapi.testclient import TestClient
+
+    from simespana.api import create_app
+    scen = tmp_path / "scenarios"
+    scen.mkdir()
+    shutil.copy(Path(__file__).parent.parent / "scenarios" / "base.json", scen / "base.json")
+    c = TestClient(create_app(tmp_path / "runs", scen))
+    assert any(lv["key"] == "tope_alquiler" for lv in c.get("/api/levers").json()["palancas"])
+    assert c.post("/api/scenarios", json={"id": "base", "nombre": "x", "acciones": []}).status_code == 400
+    bad = c.post("/api/scenarios", json={"nombre": "Malo", "acciones": [{"mes": 0, "tipo": "inventado"}]})
+    assert bad.status_code == 400
+    s = c.post("/api/scenarios", json={"nombre": "Recorte en Sanidad", "acciones": [
+        {"mes": 1, "tipo": "presupuesto_ministerio", "ministerio": "sanidad", "cambio_pct": -40}]}).json()
+    assert s["id"] == "recorte_en_sanidad"
+    job = c.post("/api/simulations", json={"escenario": s["id"], "semillas": 2, "personas": 200,
+                                            "meses": 3}).json()
+    assert [t["escenario"] for t in job["tareas"]] == ["base", "recorte_en_sanidad"]
+    for _ in range(300):
+        st = next(j for j in c.get("/api/simulations").json() if j["id"] == job["id"])
+        if st["estado"] in ("terminado", "error"):
+            break
+        _t.sleep(0.2)
+    assert st["estado"] == "terminado", st
+    lst = {x["id"]: x for x in c.get("/api/scenarios").json()}
+    assert lst["recorte_en_sanidad"]["simulaciones"]["semillas"] == [42, 43]
+    cmp = c.get("/api/compare", params={"escenario": s["id"]}).json()
+    assert cmp["emparejado"] and cmp["meses"] == 3
+    emp = next(k for k in cmp["kpis"] if k["key"] == "empleo_publico")
+    assert emp["diferencia"]["media"] < 0
+    # borrar ejecuciones (no se puede salir del directorio)
+    assert c.post("/api/runs/delete", json={"runs": ["../scenarios/base.json"]}).status_code == 400
+    runs = [r["id"] for r in c.get("/api/runs").json() if r["id"].startswith("escenarios/base/")]
+    out = c.post("/api/runs/delete", json={"runs": runs}).json()
+    assert sorted(out["borradas"]) == sorted(runs) and out["bytes_liberados"] > 0
+    assert not (tmp_path / "runs" / "escenarios" / "base").exists()
+    # al cambiar el escenario, sus simulaciones quedan desactualizadas
+    c.post("/api/scenarios", json={"id": s["id"], "nombre": "Recorte en Sanidad", "acciones": []})
+    lst = {x["id"]: x for x in c.get("/api/scenarios").json()}
+    assert lst[s["id"]]["simulaciones"]["semillas"] == [] and lst[s["id"]]["simulaciones"]["desactualizadas"] == 2
+
+
+def test_absolute_tax_actions():
+    sc = policy.Scenario("t", "", [
+        {"mes": 1, "tipo": "irpf_tramo", "tramo": 2, "nuevo": 0.33},
+        {"mes": 1, "tipo": "iva_tipo", "tipo_iva": "reducido", "nuevo": 0.05},
+    ])
+    eco = simulation.run(sc, 200, 2, seed=1, verbose=False)
+    assert [r for _, r in eco.params.irpf_brackets] == [0.19, 0.24, 0.33, 0.37, 0.45, 0.47]
+    assert all(eco.params.vat_rates[s] == 0.05 for s in C.VAT_GROUPS["reducido"])
+    assert eco.params.vat_rates["comercio"] == 0.21
+    with pytest.raises(ValueError):
+        policy.validate({"mes": 0, "tipo": "irpf_tramo", "tramo": 9, "nuevo": 0.3})
+    with pytest.raises(ValueError):
+        policy.validate({"mes": 0, "tipo": "iva_tipo", "tipo_iva": "lujo", "nuevo": 0.3})

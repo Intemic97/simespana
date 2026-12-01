@@ -1,0 +1,113 @@
+{
+  "nombre": "Subida del tope del alquiler",
+  "descripcion": "",
+  "acciones": [
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "sanidad",
+      "cambio_pct": 10
+    },
+    {
+      "mes": 12,
+      "tipo": "sociedades",
+      "nuevo": 0.16
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "defensa",
+      "cambio_pct": 5
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "otros",
+      "cambio_pct": 4
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "nuevo_mensual": 1040
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "cambio_pct": 15
+    },
+    {
+      "mes": 12,
+      "tipo": "pensiones_revalorizacion",
+      "pct": 4.2
+    },
+    {
+      "mes": 12,
+      "tipo": "salarios_publicos",
+      "pct": 5.9
+    },
+    {
+      "mes": 12,
+      "tipo": "tope_alquiler",
+      "maximo_mensual": 525
+    },
+    {
+      "mes": 12,
+      "tipo": "plazo_desahucio",
+      "meses": 3
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 0,
+      "nuevo": 0.21
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 1,
+      "nuevo": 0.26
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 2,
+      "nuevo": 0.32
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 3,
+      "nuevo": 0.39
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 4,
+      "nuevo": 0.425
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 5,
+      "nuevo": 0.445
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "general",
+      "nuevo": 0.19
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "reducido",
+      "nuevo": 0.08
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "alimentacion",
+      "nuevo": 0.05
+    }
+  ]
+}

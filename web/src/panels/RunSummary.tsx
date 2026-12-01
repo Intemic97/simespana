@@ -1,0 +1,163 @@
+import { Fragment } from 'react'
+import type { Fiscal, GNode, GraphData, Metrics, RunInfo } from '../api'
+import { EDGE_TYPES } from '../colors'
+import { eur, int, mm, pct } from '../format'
+import { BarList, Section, Sparkline } from '../ui'
+
+const KPIS: { key: string; label: string; fmt: (v: number) => string }[] = [
+  { key: 'tasa_paro', label: 'Paro', fmt: v => pct(v) },
+  { key: 'pib_real_anualizado_mm', label: 'PIB real (mm €)', fmt: v => int(v) },
+  { key: 'gini_riqueza', label: 'Gini de riqueza', fmt: v => v.toFixed(3).replace('.', ',') },
+  { key: 'riesgo_pobreza', label: 'Riesgo de pobreza', fmt: v => pct(v) },
+  { key: 'saldo_mediano', label: 'Saldo mediano', fmt: v => eur(v) },
+  { key: 'empresas_activas', label: 'Empresas activas', fmt: v => int(v) },
+]
+
+// cuentas del Estado (todas en miles de millones de € anualizados)
+const STATE: { key: string; label: string; get: (m: Metrics) => number; fmt: (v: number) => string }[] = [
+  { key: 'deuda', label: 'Deuda pública', get: m => m.deuda_pct_pib * m.pib_anualizado_mm, fmt: mm },
+  { key: 'deuda_pct', label: 'Deuda (% PIB)', get: m => m.deuda_pct_pib, fmt: v => pct(v, 0) },
+  { key: 'ingresos', label: 'Recaudación / año', get: m => m.ingresos_publicos_mm, fmt: mm },
+  { key: 'gasto', label: 'Gasto / año', get: m => m.gasto_publico_mm, fmt: mm },
+  { key: 'saldo', label: 'Saldo público / año', get: m => m.ingresos_publicos_mm - m.gasto_publico_mm, fmt: v => (v >= 0 ? '+' : '−') + mm(Math.abs(v)) },
+  { key: 'deficit', label: 'Déficit (% PIB)', get: m => m.deficit_pct_pib, fmt: v => pct(v) },
+]
+
+const INGRESOS: Record<string, string> = {
+  cotizaciones: 'Cotizaciones sociales', irpf: 'IRPF', iva: 'IVA', sociedades: 'Impuesto de Sociedades',
+  ahorro: 'Impuesto sobre dividendos',
+}
+const PARTIDAS: Record<string, string> = {
+  pensiones: 'Pensiones', sanidad: 'Sanidad', educacion: 'Educación', desempleo: 'Desempleo',
+  imv: 'Ingreso mínimo vital', interior: 'Interior y seguridad', defensa: 'Defensa',
+  infraestructuras: 'Infraestructuras', otros: 'Otras administraciones',
+}
+
+function partidas(m: Metrics) {
+  const g = new Map<string, { personal: number; compras: number; total: number }>()
+  for (const [k, v] of Object.entries(m.gastos_por_tipo ?? {})) {
+    const [kind, name] = k.includes(':') ? k.split(':') : ['transferencia', k]
+    const e = g.get(name) ?? { personal: 0, compras: 0, total: 0 }
+    if (kind === 'personal') e.personal += v
+    if (kind === 'compras') e.compras += v
+    e.total += v
+    g.set(name, e)
+  }
+  return [...g.entries()].sort((a, b) => b[1].total - a[1].total)
+}
+
+export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot }: {
+  run: RunInfo | undefined; metrics: Metrics[]; data: GraphData | null; mes?: number
+  fiscal: Fiscal | null; onSpot: (pred: ((n: GNode) => boolean) | null) => void
+}) {
+  const at = mes === undefined ? metrics.length - 1 : Math.min(mes, metrics.length - 1)
+  const m = metrics[at]
+  const counts = new Map<string, number>()
+  for (const e of data?.edges ?? []) counts.set(e.tipo, (counts.get(e.tipo) ?? 0) + 1)
+  const n = (t: string) => data?.nodes.filter(x => x.tipo === t).length ?? 0
+  const maxPct = Math.max(...(fiscal?.tramos.map(t => t.pct_recaudacion) ?? [1]), 1e-9)
+  const toMM = (v: number) => (fiscal ? (v * 12 * fiscal.escala) / 1e9 : 0)
+  const spotTramo = (key: string | null) => {
+    const t = fiscal?.tramos.find(x => x.tramo === key)
+    onSpot(t ? (nd: GNode) => nd.tipo === 'persona' && (nd.renta ?? 0) >= t.desde && (t.hasta === null || (nd.renta ?? 0) < t.hasta) : null)
+  }
+
+  return (
+    <div className="detail">
+      <div className="hero plain">
+        <div>
+          <div className="eyebrow">Escenario</div>
+          <h2>{run?.escenario ?? '—'}</h2>
+          <p className="muted">{run?.descripcion}</p>
+          {run && <div className="hero-meta"><span>{int(run.personas)} agentes</span><span className="dot" /><span>{run.meses} meses</span><span className="dot" /><span>semilla {run.semilla}</span></div>}
+        </div>
+      </div>
+      <p className="hint">Haz clic en un nodo para ver su ficha. Pasa el ratón por la leyenda o por los tramos de renta para resaltarlos en el grafo.</p>
+
+      <Section title="Economía" aside={<span className="muted tiny">mes {at}</span>}>
+        <div className="kpis">
+          {KPIS.map(k => {
+            const vals = metrics.map(x => Number(x[k.key] ?? 0))
+            return (
+              <div className="kpi" key={k.key}>
+                <div className="stat-label">{k.label}</div>
+                <div className="stat-value">{vals[at] === undefined ? '—' : k.fmt(vals[at])}</div>
+                <Sparkline values={vals} fmt={k.fmt} height={30} marker={at} />
+              </div>
+            )
+          })}
+        </div>
+      </Section>
+
+      <Section title="Cuentas del Estado" aside={<span className="muted tiny">anualizado · España</span>}>
+        <div className="kpis">
+          {STATE.map(k => {
+            const vals = metrics.map(k.get)
+            return (
+              <div className="kpi" key={k.key}>
+                <div className="stat-label">{k.label}</div>
+                <div className="stat-value">{vals[at] === undefined ? '—' : k.fmt(vals[at])}</div>
+                <Sparkline values={vals} fmt={k.fmt} height={30} marker={at} zero={k.key === 'saldo'} />
+              </div>
+            )
+          })}
+        </div>
+      </Section>
+
+      {m && (
+        <Section title="De dónde sale el dinero" aside={<span className="muted tiny">{mm(m.ingresos_publicos_mm)} / año</span>}>
+          <BarList fmt={mm} items={Object.entries(m.ingresos_por_tipo ?? {}).sort((a, b) => b[1] - a[1])
+            .map(([k, v]) => ({ key: k, label: INGRESOS[k] ?? k, value: v, sub: pct(v / m.ingresos_publicos_mm, 0) }))} />
+        </Section>
+      )}
+
+      {m && (
+        <Section title="En qué se gasta" aside={<span className="muted tiny">{mm(m.gasto_publico_mm)} / año</span>}>
+          <BarList fmt={mm} color="var(--series-2)" items={partidas(m).map(([k, v]) => ({
+            key: k, label: PARTIDAS[k] ?? k, value: v.total,
+            sub: pct(v.total / m.gasto_publico_mm, 0),
+            title: v.personal && v.compras ? `Personal ${mm(v.personal)} · compras a empresas ${mm(v.compras)}` : undefined,
+          }))} />
+        </Section>
+      )}
+
+      {fiscal && (
+        <Section title="Quién paga los impuestos" aside={<span className="muted tiny">por ingresos netos / mes</span>}>
+          <table className="table tramos" onMouseLeave={() => spotTramo(null)}>
+            <thead><tr><th>Ingresos / mes</th><th className="r">Personas</th><th className="r">Paga</th><th className="r">Recibe</th><th className="r">% recaud.</th></tr></thead>
+            <tbody>
+              {fiscal.tramos.map(t => (
+                <tr key={t.tramo} onMouseEnter={() => spotTramo(t.tramo)}>
+                  <td>{t.tramo}</td>
+                  <td className="r mono">{int(t.personas)}</td>
+                  <td className="r mono">{eur(t.paga_media)}</td>
+                  <td className="r mono muted">{eur(t.recibe_media)}</td>
+                  <td className="r"><div className="share"><span style={{ width: `${(t.pct_recaudacion / maxPct) * 50}px` }} /><b className="mono">{pct(t.pct_recaudacion, 0)}</b></div></td>
+                </tr>
+              ))}
+              <tr className="foot">
+                <td colSpan={4}>Impuesto de Sociedades <span className="muted">(lo pagan las empresas)</span></td>
+                <td className="r mono">{pct(fiscal.recaudacion.sociedades / fiscal.recaudacion.total, 0)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="hint">
+            «Paga» y «Recibe» son medias por persona y mes. «Paga» suma IRPF, cotizaciones (también la parte de la empresa), IVA estimado e impuesto sobre dividendos.
+            «Recibe» = pensión, desempleo e IMV. Personas + Sociedades = {mm(toMM(fiscal.recaudacion.total))} recaudados al año.
+          </p>
+        </Section>
+      )}
+
+      {data && (
+        <Section title={`En el grafo · mes ${data.mes}`}>
+          <dl className="kv">
+            <dt>Personas</dt><dd>{int(n('persona'))}</dd>
+            <dt>Empresas</dt><dd>{int(n('empresa'))}</dd>
+            <dt>Empleadores públicos</dt><dd>{int(n('ministerio'))}</dd>
+            {EDGE_TYPES.map(t => <Fragment key={t.key}><dt>{t.label}</dt><dd>{int(counts.get(t.key) ?? 0)} relaciones</dd></Fragment>)}
+          </dl>
+        </Section>
+      )}
+    </div>
+  )
+}
