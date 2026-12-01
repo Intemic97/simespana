@@ -26,19 +26,35 @@ from . import policy, report, simulation
 # --------------------------------------------------------------------------- palancas
 # Cada palanca produce una acción {"mes", "tipo", campo: valor·escala, **extra}.
 _P = C.Params()
-_GENERAL_VAT = max(_P.vat_rates.values())
+
+
+def _eur(v: float) -> str:
+    return f"{v:,.0f}".replace(",", ".")
+
+
+def _bracket_label(i: int) -> str:
+    lo = 0 if i == 0 else _P.irpf_brackets[i - 1][0]
+    hi = _P.irpf_brackets[i][0]
+    if i == 0:
+        return f"hasta {_eur(hi)} €"
+    if hi == float("inf"):
+        return f"más de {_eur(lo)} €"
+    return f"{_eur(lo)}–{_eur(hi)} €"
 
 LEVERS: list[dict] = [
     # impuestos
-    {"key": "irpf_todos", "grupo": "Impuestos", "etiqueta": "IRPF · todos los tramos",
-     "ayuda": "Sube o baja todos los tipos de la escala.", "unidad": "puntos", "tipo": "irpf_tipos",
-     "campo": "delta_puntos", "extra": {"desde_tramo": 0}, "defecto": 0, "min": -10, "max": 10, "paso": 0.5},
-    {"key": "irpf_altos", "grupo": "Impuestos", "etiqueta": "IRPF · rentas altas (> 60.000 €)",
-     "ayuda": "Solo los tramos superiores a 60.000 € anuales.", "unidad": "puntos", "tipo": "irpf_tipos",
-     "campo": "delta_puntos", "extra": {"desde_tramo": 4}, "defecto": 0, "min": -10, "max": 15, "paso": 0.5},
-    {"key": "iva", "grupo": "Impuestos", "etiqueta": "IVA · todos los tipos",
-     "ayuda": f"Puntos sobre cada tipo (general {round(_GENERAL_VAT * 100)} %).", "unidad": "puntos",
-     "tipo": "iva", "campo": "delta_puntos", "extra": {"sector": "*"}, "defecto": 0, "min": -10, "max": 10, "paso": 0.5},
+    *[{"key": f"irpf_{i}", "grupo": "Impuestos", "etiqueta": f"IRPF · {_bracket_label(i)}",
+       "ayuda": "Tipo marginal de este tramo (escala estatal + autonómica media).", "unidad": "%",
+       "tipo": "irpf_tramo", "campo": "nuevo", "escala": 0.01, "extra": {"tramo": i},
+       "defecto": round(rate * 100, 2), "min": 0, "max": 70, "paso": 0.5}
+      for i, (_, rate) in enumerate(_P.irpf_brackets)],
+    *[{"key": f"iva_{g}", "grupo": "Impuestos", "etiqueta": etiqueta, "ayuda": ayuda, "unidad": "%",
+       "tipo": "iva_tipo", "campo": "nuevo", "escala": 0.01, "extra": {"tipo_iva": g},
+       "defecto": round(_P.vat_rates[C.VAT_GROUPS[g][0]] * 100, 2), "min": 0, "max": 30, "paso": 0.5}
+      for g, etiqueta, ayuda in [
+          ("general", "IVA general", "Comercio, servicios, industria y construcción."),
+          ("reducido", "IVA reducido", "Hostelería y transporte."),
+          ("alimentacion", "IVA de la alimentación", "Tipo medio de la cesta de alimentación.")]],
     {"key": "sociedades", "grupo": "Impuestos", "etiqueta": "Impuesto de Sociedades", "unidad": "%",
      "tipo": "sociedades", "campo": "nuevo", "escala": 0.01, "defecto": _P.corporate_tax * 100,
      "min": 0, "max": 50, "paso": 0.5},

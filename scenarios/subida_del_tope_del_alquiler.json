@@ -4,27 +4,9 @@
   "acciones": [
     {
       "mes": 12,
-      "tipo": "irpf_tipos",
-      "desde_tramo": 0,
-      "delta_puntos": 2
-    },
-    {
-      "mes": 12,
-      "tipo": "irpf_tipos",
-      "desde_tramo": 4,
-      "delta_puntos": -4.5
-    },
-    {
-      "mes": 12,
       "tipo": "presupuesto_ministerio",
       "ministerio": "sanidad",
       "cambio_pct": 10
-    },
-    {
-      "mes": 12,
-      "tipo": "iva",
-      "sector": "*",
-      "delta_puntos": -2
     },
     {
       "mes": 12,
@@ -72,6 +54,60 @@
       "mes": 12,
       "tipo": "plazo_desahucio",
       "meses": 3
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 0,
+      "nuevo": 0.21
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 1,
+      "nuevo": 0.26
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 2,
+      "nuevo": 0.32
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 3,
+      "nuevo": 0.39
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 4,
+      "nuevo": 0.425
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 5,
+      "nuevo": 0.445
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "general",
+      "nuevo": 0.19
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "reducido",
+      "nuevo": 0.08
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "alimentacion",
+      "nuevo": 0.05
     }
   ]
 }

@@ -61,6 +61,13 @@ CONSUMPTION_SHARES = {
 }
 
 # Ministerios: (peso en el empleo público, compras €/adulto/mes, sector proveedor)
+# Tipos de IVA: cada sector pertenece al grupo de su tipo inicial
+VAT_GROUPS: dict[str, list[str]] = {
+    "general": [s for s, v in SECTORS.items() if v[2] >= 0.2],
+    "reducido": [s for s, v in SECTORS.items() if 0.08 <= v[2] < 0.2],
+    "alimentacion": [s for s, v in SECTORS.items() if v[2] < 0.08],
+}
+
 MINISTRIES: dict[str, tuple[float, float, str]] = {
     "sanidad": (0.28, 55.0, "industria"),
     "educacion": (0.30, 20.0, "servicios"),

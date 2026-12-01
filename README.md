@@ -93,9 +93,11 @@ crea ni se destruye; el déficit aparece como saldo negativo del Estado. Hay un 
 ## Escenarios
 
 Un escenario es un JSON con acciones programadas por mes. En [policy.py](src/simespana/policy.py)
-están todos los tipos de acción: `irpf_tipos`, `iva`, `sociedades`, `cotizacion_empresa`,
-`cotizacion_trabajador`, `smi`, `pensiones_revalorizacion`, `salarios_publicos`,
-`presupuesto_ministerio`, `imv`, `edad_jubilacion` e `ipc`.
+están todos los tipos de acción: `irpf_tramo` (tipo de un tramo), `irpf_tipos` (puntos sobre la
+escala), `iva_tipo` (general, reducido o alimentación), `iva` (por sector), `sociedades`,
+`cotizacion_empresa`, `cotizacion_trabajador`, `smi`, `pensiones_revalorizacion`,
+`salarios_publicos`, `presupuesto_ministerio`, `imv`, `edad_jubilacion`, `ipc`, `tope_alquiler` y
+`plazo_desahucio`.
 
 ```json
 {"nombre": "Recorte en Defensa", "descripcion": "...",

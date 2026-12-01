@@ -4,12 +4,6 @@
   "acciones": [
     {
       "mes": 12,
-      "tipo": "irpf_tipos",
-      "delta_puntos": 3,
-      "desde_tramo": 2
-    },
-    {
-      "mes": 12,
       "tipo": "sociedades",
       "nuevo": 0.27
     },
@@ -17,6 +11,30 @@
       "mes": 12,
       "tipo": "tope_alquiler",
       "maximo_mensual": 1375
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 2,
+      "nuevo": 0.33
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 3,
+      "nuevo": 0.4
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 4,
+      "nuevo": 0.48
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tramo",
+      "tramo": 5,
+      "nuevo": 0.5
     }
   ]
 }

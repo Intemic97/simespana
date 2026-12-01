@@ -309,3 +309,18 @@ def test_scenarios_api_end_to_end(tmp_path):
     c.post("/api/scenarios", json={"id": s["id"], "nombre": "Recorte en Sanidad", "acciones": []})
     lst = {x["id"]: x for x in c.get("/api/scenarios").json()}
     assert lst[s["id"]]["simulaciones"]["semillas"] == [] and lst[s["id"]]["simulaciones"]["desactualizadas"] == 2
+
+
+def test_absolute_tax_actions():
+    sc = policy.Scenario("t", "", [
+        {"mes": 1, "tipo": "irpf_tramo", "tramo": 2, "nuevo": 0.33},
+        {"mes": 1, "tipo": "iva_tipo", "tipo_iva": "reducido", "nuevo": 0.05},
+    ])
+    eco = simulation.run(sc, 200, 2, seed=1, verbose=False)
+    assert [r for _, r in eco.params.irpf_brackets] == [0.19, 0.24, 0.33, 0.37, 0.45, 0.47]
+    assert all(eco.params.vat_rates[s] == 0.05 for s in C.VAT_GROUPS["reducido"])
+    assert eco.params.vat_rates["comercio"] == 0.21
+    with pytest.raises(ValueError):
+        policy.validate({"mes": 0, "tipo": "irpf_tramo", "tramo": 9, "nuevo": 0.3})
+    with pytest.raises(ValueError):
+        policy.validate({"mes": 0, "tipo": "iva_tipo", "tipo_iva": "lujo", "nuevo": 0.3})

@@ -2,12 +2,34 @@
   "nombre": "Expansión del gasto",
   "descripcion": "Desde el mes 12: +20 % en Sanidad, Educación e Infraestructuras, SMI +8 % y bajada del IVA general al 18 %.",
   "acciones": [
-    {"mes": 12, "tipo": "presupuesto_ministerio", "ministerio": "sanidad", "cambio_pct": 20},
-    {"mes": 12, "tipo": "presupuesto_ministerio", "ministerio": "educacion", "cambio_pct": 20},
-    {"mes": 12, "tipo": "presupuesto_ministerio", "ministerio": "infraestructuras", "cambio_pct": 20},
-    {"mes": 12, "tipo": "smi", "cambio_pct": 8},
-    {"mes": 12, "tipo": "iva", "sector": "comercio", "nuevo": 0.18},
-    {"mes": 12, "tipo": "iva", "sector": "servicios", "nuevo": 0.18},
-    {"mes": 12, "tipo": "iva", "sector": "industria", "nuevo": 0.18}
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "sanidad",
+      "cambio_pct": 20
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "educacion",
+      "cambio_pct": 20
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "infraestructuras",
+      "cambio_pct": 20
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "cambio_pct": 8
+    },
+    {
+      "mes": 12,
+      "tipo": "iva_tipo",
+      "tipo_iva": "general",
+      "nuevo": 0.18
+    }
   ]
 }
