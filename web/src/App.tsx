@@ -285,7 +285,7 @@ export default function App() {
             ) : selected.startsWith('P') ? (
               <PersonPanel run={run} id={selected} theme={theme} color={selColor} onSelect={select} mes={mes ?? undefined} fiscal={fiscal} />
             ) : selected.startsWith('F') ? (
-              <FirmPanel run={run} id={selected} onSelect={select} mes={mes ?? undefined} />
+              <FirmPanel run={run} id={selected} onSelect={select} mes={mes ?? undefined} fiscal={fiscal} theme={theme} />
             ) : (
               <MinistryPanel run={run} id={selected} onSelect={select} mes={mes ?? undefined} />
             )}

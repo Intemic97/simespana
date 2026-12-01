@@ -397,3 +397,4 @@ h2, h3 { margin: 0; }
 .diff-chart svg { display: block; width: 100%; overflow: visible; }
 @media (max-width: 900px) { .panel.wide { width: 100%; } }
 .hint.block { display: block; }
+.tax-legend .tax-group { color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; padding-top: 6px; }

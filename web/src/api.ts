@@ -79,6 +79,7 @@ export interface FirmDetail {
   region: string
   creada_mes: number
   propietario: Ref
+  impuestos?: { mes: number; sociedades: number; cot_empresa: number; iva: number; irpf_retenido: number; cot_trabajador: number; dividendos: number }[]
   serie: { mes: number; empleados: number; saldo: number; ventas: number; coste_laboral: number; activa: number }[]
   plantilla: Ref[]
   eventos: { mes: number; tipo: string; rol?: string; con: string | null; con_nombre: string | null }[]

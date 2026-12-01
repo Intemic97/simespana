@@ -269,8 +269,28 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
                                       "LIMIT 80", (acc, acc))]
         for e in events:
             e["con_nombre"] = names(e["con"]) if e["con"] else None
+        # impuestos que ingresa la empresa, mes a mes
+        tax: dict[int, dict[str, float]] = {}
+        def row(m: int) -> dict[str, float]:
+            return tax.setdefault(m, dict.fromkeys(
+                ("sociedades", "cot_empresa", "iva", "irpf_retenido", "cot_trabajador", "dividendos"), 0.0))
+        for m, kind, amount in db.execute(
+                "SELECT month, kind, SUM(amount) FROM transactions WHERE src = ? AND kind IN "
+                "('iva','impuesto_sociedades','impuesto_dividendos') GROUP BY month, kind", (acc,)):
+            row(m)[{"iva": "iva", "impuesto_sociedades": "sociedades",
+                    "impuesto_dividendos": "dividendos"}[kind]] += amount
+        for m, irpf, sst, sse in db.execute(
+                "SELECT month, SUM(json_extract(detail,'$.irpf')), SUM(json_extract(detail,'$.ss_trabajador')),"
+                " SUM(json_extract(detail,'$.ss_empresa')) FROM transactions WHERE src = ? AND kind = 'nomina' "
+                "GROUP BY month", (acc,)):
+            r = row(m)
+            r["irpf_retenido"] += irpf or 0.0
+            r["cot_trabajador"] += sst or 0.0
+            r["cot_empresa"] += sse or 0.0
+        impuestos = [{"mes": m, **{k: round(v, 2) for k, v in r.items()}} for m, r in sorted(tax.items())]
         db.close()
         return {"id": acc, "nombre": firm_name(seed, fid, f["sector"]), "sector": f["sector"],
+                "impuestos": impuestos,
                 "region": f["region"], "creada_mes": f["created_month"],
                 "propietario": {"id": f"P{owner}", "nombre": names(f"P{owner}")},
                 "serie": serie, "plantilla": staff, "eventos": events}

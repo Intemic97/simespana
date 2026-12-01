@@ -157,6 +157,10 @@ def test_api(tmp_path):
     assert any(f["tipo"] == "nomina" for f in p["flujos"])
     if worker["t"].startswith("F"):
         f = c.get(f"/api/firm/{worker['t'][1:]}", params={"run": "sub/r.db"}).json()
+        assert f["impuestos"] and all(r["irpf_retenido"] >= 0 for r in f["impuestos"])
+        for r in f["impuestos"]:          # Sociedades = tipo × beneficio (ventas − coste laboral)
+            m = next(x for x in f["serie"] if x["mes"] == r["mes"])
+            assert r["sociedades"] == pytest.approx(max(0, m["ventas"] - m["coste_laboral"]) * 0.25, abs=0.05)
     else:
         f = c.get(f"/api/ministry/{worker['t'][4:]}", params={"run": "sub/r.db"}).json()
     assert any(s["id"] == worker["s"] for s in f["plantilla"])
