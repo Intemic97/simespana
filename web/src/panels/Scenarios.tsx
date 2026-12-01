@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronDown, Copy, Map as MapIcon, Play, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { scenariosApi, type Action, type Comparison, type Job, type KpiDef, type Lever, type Scenario } from '../api'
-import { dec, eur, int, mm, pct } from '../format'
+import { api, scenariosApi, type RunInfo, type Action, type Comparison, type Job, type KpiDef, type Lever, type Scenario } from '../api'
+import { bytes, dec, eur, int, mm, pct } from '../format'
 import { Loading, Section } from '../ui'
 
 type View = { kind: 'lista' } | { kind: 'editar'; scenario: Scenario | null } | { kind: 'comparar'; id: string }
@@ -73,7 +73,7 @@ function describe(a: Action, levers: Lever[]): string {
 }
 
 // ================================================================== panel
-export default function Scenarios({ onOpenRun, onRunsChanged }: { onOpenRun: (run: string) => void; onRunsChanged: () => void }) {
+export default function Scenarios({ onOpenRun, onRunsChanged, currentRun }: { onOpenRun: (run: string) => void; onRunsChanged: () => void; currentRun: string }) {
   // ?comparar=<id> o ?editar=<id> abren directamente esa vista
   const [view, setView] = useState<View>(() => {
     const q = new URLSearchParams(location.search)
@@ -185,7 +185,77 @@ export default function Scenarios({ onOpenRun, onRunsChanged }: { onOpenRun: (ru
           )
         })}
       </div>
+      <RunsManager currentRun={currentRun} busy={active} onChanged={() => { refresh(); onRunsChanged() }} />
     </div>
+  )
+}
+
+// ================================================================== ejecuciones guardadas
+function RunsManager({ currentRun, busy, onChanged }: { currentRun: string; busy: boolean; onChanged: () => void }) {
+  const [runs, setRuns] = useState<RunInfo[] | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const load = useCallback(() => { api.runs().then(setRuns).catch(e => setMsg(String(e.message ?? e))) }, [])
+  useEffect(() => { load() }, [load, busy])
+
+  const groups = useMemo(() => {
+    const g = new Map<string, { dir: string; escenario: string; runs: RunInfo[] }>()
+    for (const r of runs ?? []) {
+      const dir = r.id.includes('/') ? r.id.slice(0, r.id.lastIndexOf('/')) : ''
+      const key = `${dir}|${r.escenario}`
+      if (!g.has(key)) g.set(key, { dir, escenario: r.escenario, runs: [] })
+      g.get(key)!.runs.push(r)
+    }
+    return [...g.entries()].sort((a, b) => a[1].dir.localeCompare(b[1].dir) || a[1].escenario.localeCompare(b[1].escenario))
+  }, [runs])
+  const total = (runs ?? []).reduce((a, r) => a + (r.bytes ?? 0), 0)
+
+  const remove = async (ids: string[], what: string) => {
+    if (!confirm(`¿Borrar ${what}? Se eliminarán ${ids.length} ${ids.length === 1 ? 'fichero' : 'ficheros'} .db; no se puede deshacer.`)) return
+    try {
+      const r = await scenariosApi.deleteRuns(ids)
+      setMsg(`Borradas ${r.borradas.length} ejecuciones · ${bytes(r.bytes_liberados)} liberados.`)
+      load(); onChanged()
+    } catch (e) { setMsg(String((e as Error).message ?? e)) }
+  }
+
+  if (!runs) return null
+  return (
+    <Section title="Ejecuciones guardadas" aside={<span className="muted tiny">{runs.length} · {bytes(total)}</span>}>
+      {msg && <div className="notice">{msg}</div>}
+      <ul className="runs-list">
+        {groups.map(([key, g]) => {
+          const size = g.runs.reduce((a, r) => a + (r.bytes ?? 0), 0)
+          const seeds = g.runs.map(r => r.semilla).sort((a, b) => a - b)
+          const isOpen = open === key
+          const hasCurrent = g.runs.some(r => r.id === currentRun)
+          return (
+            <li key={key}>
+              <div className="runs-row">
+                <button className="icon" onClick={() => setOpen(isOpen ? null : key)} title="Ver semillas"><ChevronDown size={14} className={isOpen ? '' : 'rot'} /></button>
+                <div className="grow">
+                  <b>{g.escenario}</b>{hasCurrent && <span className="chip small">abierta</span>}
+                  <div className="tiny muted">runs/{g.dir ? `${g.dir}/` : ''} · {seeds.length === 1 ? `semilla ${seeds[0]}` : `${seeds.length} semillas (${seeds[0]}–${seeds[seeds.length - 1]})`} · {bytes(size)}</div>
+                </div>
+                <button className="btn small" onClick={() => remove(g.runs.map(r => r.id), `las ${g.runs.length} ejecuciones de «${g.escenario}» en runs/${g.dir}`)}><Trash2 size={13} /> Borrar</button>
+              </div>
+              {isOpen && (
+                <ul className="runs-seeds">
+                  {g.runs.sort((a, b) => a.semilla - b.semilla).map(r => (
+                    <li key={r.id}>
+                      <span className="grow mono">{r.id}</span>
+                      <span className="muted tiny">{bytes(r.bytes ?? 0)}</span>
+                      <button className="icon" title="Borrar esta ejecución" onClick={() => remove([r.id], r.id)}><Trash2 size={13} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      <p className="hint">Las de runs/escenarios/ las crea la pestaña Escenarios; si las borras, el escenario aparecerá como «sin simular».</p>
+    </Section>
   )
 }
 

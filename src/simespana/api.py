@@ -56,7 +56,7 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
                         "semilla": int(meta.get("semilla", 0)),
                         "personas": int(meta.get("personas", 0)),
                         "meses": int(meta.get("meses", 0)),
-                        "modificado": p.stat().st_mtime})
+                        "modificado": p.stat().st_mtime, "bytes": p.stat().st_size})
         out.sort(key=lambda r: (r["id"].count("/"), r["id"]))
         return out
 

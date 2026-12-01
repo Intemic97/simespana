@@ -15,6 +15,12 @@ export function eurShort(v: number): string {
   return eur(v)
 }
 
+export function bytes(b: number): string {
+  if (b >= 1e9) return `${dec(b / 1e9)} GB`
+  if (b >= 1e6) return `${int(b / 1e6)} MB`
+  return `${int(b / 1e3)} kB`
+}
+
 export const mesLabel = (m: number) => `mes ${m}`
 
 export const SITUACION: Record<string, string> = {

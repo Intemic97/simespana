@@ -299,6 +299,12 @@ def test_scenarios_api_end_to_end(tmp_path):
     assert cmp["emparejado"] and cmp["meses"] == 3
     emp = next(k for k in cmp["kpis"] if k["key"] == "empleo_publico")
     assert emp["diferencia"]["media"] < 0
+    # borrar ejecuciones (no se puede salir del directorio)
+    assert c.post("/api/runs/delete", json={"runs": ["../scenarios/base.json"]}).status_code == 400
+    runs = [r["id"] for r in c.get("/api/runs").json() if r["id"].startswith("escenarios/base/")]
+    out = c.post("/api/runs/delete", json={"runs": runs}).json()
+    assert sorted(out["borradas"]) == sorted(runs) and out["bytes_liberados"] > 0
+    assert not (tmp_path / "runs" / "escenarios" / "base").exists()
     # al cambiar el escenario, sus simulaciones quedan desactualizadas
     c.post("/api/scenarios", json={"id": s["id"], "nombre": "Recorte en Sanidad", "acciones": []})
     lst = {x["id"]: x for x in c.get("/api/scenarios").json()}

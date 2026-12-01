@@ -64,7 +64,13 @@ export default function App() {
     history.replaceState(null, '', selected ? `#${encodeURIComponent(selected)}` : location.pathname + location.search)
   }, [selected])
 
-  const refreshRuns = useCallback(() => { api.runs().then(setRuns).catch(() => {}) }, [])
+  // si la ejecución abierta deja de existir (p. ej. se ha borrado), se abre otra
+  const refreshRuns = useCallback(() => {
+    api.runs().then(rs => {
+      setRuns(rs)
+      setRun(cur => rs.some(r => r.id === cur) ? cur : (rs.find(x => x.id === 'base.db') ?? rs[0])?.id ?? '')
+    }).catch(() => {})
+  }, [])
   const openRun = useCallback((r: string) => { refreshRuns(); setRun(r); setTab('detalle'); setSelected(null) }, [refreshRuns])
 
   useEffect(() => {
@@ -275,7 +281,7 @@ export default function App() {
           </nav>
           <div className="panel-body"><ErrorBoundary resetKey={`${tab}|${selected}|${run}`}>
             {tab === 'escenarios' ? (
-              <Scenarios onOpenRun={openRun} onRunsChanged={refreshRuns} />
+              <Scenarios onOpenRun={openRun} onRunsChanged={refreshRuns} currentRun={run} />
             ) : tab === 'vista' ? (
               <ViewPanel theme={theme} colorMode={colorMode} setColorMode={setColorMode} sizeMode={sizeMode} setSizeMode={setSizeMode}
                 edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts}

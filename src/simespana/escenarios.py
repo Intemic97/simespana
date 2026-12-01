@@ -135,6 +135,10 @@ class ScenarioIn(BaseModel):
     acciones: list[dict] = []
 
 
+class DeleteRunsIn(BaseModel):
+    runs: list[str]
+
+
 class SimulationIn(BaseModel):
     escenario: str
     semillas: int = 10
@@ -330,6 +334,28 @@ def register(app: FastAPI, runs_root: Path, scenarios_dir: Path) -> None:
             jobs[j.id] = j
             queue.append(j.id)
         return job_view(j)
+
+    @app.post("/api/runs/delete")
+    def delete_runs(req: DeleteRunsIn) -> dict:
+        """Borra ejecuciones (.db) dentro del directorio de ejecuciones. No toca las que se están simulando."""
+        busy = {p for j in jobs.values() if j.estado in ("en_cola", "ejecutando") for p in j.paths}
+        deleted, freed = [], 0
+        for run in req.runs:
+            p = (runs_root / run).resolve()
+            if runs_root not in p.parents or p.suffix != ".db":
+                raise HTTPException(400, f"Ruta no válida: {run}")
+            if p in busy:
+                raise HTTPException(409, f"{run} se está simulando ahora mismo")
+            if p.exists():
+                freed += p.stat().st_size
+                p.unlink()
+                Path(str(p) + "-journal").unlink(missing_ok=True)
+                deleted.append(run)
+        for d in sorted({(runs_root / r).resolve().parent for r in deleted}, reverse=True):
+            while d != runs_root and d.is_dir() and not any(d.iterdir()):   # carpetas vacías
+                d.rmdir()
+                d = d.parent
+        return {"borradas": deleted, "bytes_liberados": freed}
 
     @app.get("/api/simulations")
     def simulations() -> list[dict]:

@@ -1,0 +1,77 @@
+{
+  "nombre": "Subida del tope del alquiler",
+  "descripcion": "",
+  "acciones": [
+    {
+      "mes": 12,
+      "tipo": "irpf_tipos",
+      "desde_tramo": 0,
+      "delta_puntos": 2
+    },
+    {
+      "mes": 12,
+      "tipo": "irpf_tipos",
+      "desde_tramo": 4,
+      "delta_puntos": -4.5
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "sanidad",
+      "cambio_pct": 10
+    },
+    {
+      "mes": 12,
+      "tipo": "iva",
+      "sector": "*",
+      "delta_puntos": -2
+    },
+    {
+      "mes": 12,
+      "tipo": "sociedades",
+      "nuevo": 0.16
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "defensa",
+      "cambio_pct": 5
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "otros",
+      "cambio_pct": 4
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "nuevo_mensual": 1040
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "cambio_pct": 15
+    },
+    {
+      "mes": 12,
+      "tipo": "pensiones_revalorizacion",
+      "pct": 4.2
+    },
+    {
+      "mes": 12,
+      "tipo": "salarios_publicos",
+      "pct": 5.9
+    },
+    {
+      "mes": 12,
+      "tipo": "tope_alquiler",
+      "maximo_mensual": 525
+    },
+    {
+      "mes": 12,
+      "tipo": "plazo_desahucio",
+      "meses": 3
+    }
+  ]
+}

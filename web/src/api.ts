@@ -10,6 +10,8 @@ export interface RunInfo {
   semilla: number
   personas: number
   meses: number
+  modificado?: number
+  bytes?: number
 }
 
 export interface GNode {
@@ -187,4 +189,5 @@ export const scenariosApi = {
     send<Job>('POST', 'simulations', { escenario, semillas, personas }),
   jobs: () => get<Job[]>('simulations'),
   compare: (escenario: string, base = 'base') => get<Comparison>('compare', { escenario, base }),
+  deleteRuns: (runs: string[]) => send<{ borradas: string[]; bytes_liberados: number }>('POST', 'runs/delete', { runs }),
 }
