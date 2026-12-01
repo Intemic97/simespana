@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 
+from . import config as C
 from . import policy, report, simulation
 
 
@@ -23,7 +24,8 @@ def main(argv: list[str] | None = None) -> None:
 
     r = sub.add_parser("ejecutar", help="lanzar una simulación")
     r.add_argument("--escenario", help="JSON de escenario (por defecto: base sin cambios)")
-    r.add_argument("--personas", type=int, default=2000)
+    r.add_argument("--personas", type=int, default=C.DEFAULT_PERSONS,
+                   help=f"agentes adultos (por defecto {C.DEFAULT_PERSONS}: escala 1:{C.SCALE:,})")
     r.add_argument("--meses", type=int, default=48)
     r.add_argument("--semilla", type=int, default=42, help="semilla (o primera semilla)")
     r.add_argument("--semillas", type=int, default=1,

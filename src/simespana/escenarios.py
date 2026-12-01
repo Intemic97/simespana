@@ -123,6 +123,13 @@ KPIS: list[dict] = [
     {"key": "alquiler_medio", "etiqueta": "Alquiler medio", "fmt": "eur"},
     {"key": "hogares_impago", "etiqueta": "Inquilinos en impago", "fmt": "int"},
     {"key": "desahucios_mes", "etiqueta": "Desahucios al mes", "fmt": "dec1"},
+    {"key": "ideologia_cis_media", "etiqueta": "Autoubicación media (1–10)", "fmt": "dec2"},
+    {"key": "ideologia_econ_media", "etiqueta": "Eje económico medio", "fmt": "dec2"},
+    {"key": "ideologia_cult_media", "etiqueta": "Eje cultural medio", "fmt": "dec2"},
+    {"key": "ideologia_dispersion", "etiqueta": "Polarización (dispersión)", "fmt": "dec2"},
+    {"key": "ideologia_extremos", "etiqueta": "Extremos (1–2 o 9–10)", "fmt": "pct"},
+    {"key": "satisfaccion_gobierno", "etiqueta": "Satisfacción con el gobierno", "fmt": "pct"},
+    {"key": "confianza_institucional", "etiqueta": "Confianza institucional", "fmt": "pct"},
 ]
 
 
@@ -158,7 +165,7 @@ class DeleteRunsIn(BaseModel):
 class SimulationIn(BaseModel):
     escenario: str
     semillas: int = 3
-    personas: int = 2000
+    personas: int = C.DEFAULT_PERSONS
     meses: int = 48
     con_base: bool = True
 
@@ -225,7 +232,8 @@ def register(app: FastAPI, runs_root: Path, scenarios_dir: Path) -> None:
                 continue                          # incompleta
             out.append({"path": p, "run": str(p.relative_to(runs_root)), "semilla": int(meta["semilla"]),
                         "personas": int(meta["personas"]), "meses": int(meta["meses"]),
-                        "al_dia": cur is not None and _norm_actions(meta.get("acciones", "[]")) == cur})
+                        "al_dia": cur is not None and _norm_actions(meta.get("acciones", "[]")) == cur
+                        and meta.get("version_modelo") == simulation.MODEL_VERSION})
         return out
 
     # --- catálogo y escenarios ------------------------------------------------------

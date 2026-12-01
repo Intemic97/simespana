@@ -1,7 +1,7 @@
 // Paletas y modos de color del grafo. La paleta categórica es la de referencia de la
 // guía de visualización (validada para daltonismo); el orden de los huecos es fijo.
 import type { GNode } from './api'
-import { ESTUDIOS, SITUACION, VIVIENDA } from './format'
+import { ESTUDIOS, SITUACION, VIVIENDA, cisScale } from './format'
 
 export type Theme = 'light' | 'dark'
 
@@ -51,10 +51,14 @@ export function quantile(values: number[], q: number): number {
   return s[Math.min(s.length - 1, Math.max(0, Math.floor(q * (s.length - 1))))]
 }
 
-export type ColorMode = 'situacion' | 'saldo' | 'renta' | 'edad' | 'seguidores' | 'region' | 'estudios' | 'vivienda' | 'sexo' | 'tipo'
+export type ColorMode = 'situacion' | 'ideologia' | 'econ' | 'cult' | 'satisfaccion' | 'saldo' | 'renta' | 'edad' | 'seguidores' | 'region' | 'estudios' | 'vivienda' | 'sexo' | 'tipo'
 
 export const COLOR_MODES: { key: ColorMode; label: string; hint: string }[] = [
   { key: 'situacion', label: 'Situación laboral', hint: 'empleado, parado, jubilado…' },
+  { key: 'ideologia', label: 'Ideología', hint: 'izquierda ↔ derecha (escala del CIS)' },
+  { key: 'econ', label: 'Eje económico', hint: 'redistribución ↔ mercado' },
+  { key: 'cult', label: 'Eje cultural', hint: 'progresista ↔ conservador' },
+  { key: 'satisfaccion', label: 'Satisfacción con el gobierno', hint: '' },
   { key: 'saldo', label: 'Riqueza', hint: 'saldo bancario (rojo = números rojos)' },
   { key: 'renta', label: 'Renta mensual', hint: 'ingresos netos del mes' },
   { key: 'edad', label: 'Edad', hint: '' },
@@ -129,6 +133,29 @@ export function makeScale(mode: ColorMode, nodes: GNode[], theme: Theme, fmt: (v
           { t: 0, label: fmt(-lo) }, { t: 0.5, label: '0 €' }, { t: 1, label: fmt(hi) }] },
       }
     }
+    case 'ideologia':
+    case 'econ':
+    case 'cult': {
+      // divergente: rojo = izquierda / redistribución / progresista · azul = derecha / mercado / conservador
+      const stops = DIV[theme]
+      const val = (n: GNode) => n.econ === undefined || n.cult === undefined ? null
+        : mode === 'econ' ? n.econ : mode === 'cult' ? n.cult : (cisScale(n.econ, n.cult) - 5.5) / 4.5
+      const title = mode === 'econ' ? 'Eje económico' : mode === 'cult' ? 'Eje cultural' : 'Ideología (escala 1–10 del CIS)'
+      const ticks = mode === 'econ' ? ['Redistribución', 'Mixto', 'Mercado']
+        : mode === 'cult' ? ['Progresista', 'Moderado', 'Conservador'] : ['Izquierda (1)', 'Centro (5,5)', 'Derecha (10)']
+      return {
+        color: n => { if (n.tipo !== 'persona') return ink.firm; const v = val(n); return v === null ? ink.other : lerpStops(stops, 0.5 + 0.5 * v) },
+        legend: { kind: 'continuous', title, stops, ticks: ticks.map((label, i) => ({ t: i / 2, label })) },
+      }
+    }
+    case 'satisfaccion': {
+      const stops = SEQ[theme]
+      return {
+        color: n => n.tipo !== 'persona' ? ink.firm : n.sat === undefined ? ink.other : lerpStops(stops, n.sat),
+        legend: { kind: 'continuous', title: 'Satisfacción con el gobierno', stops, ticks: [
+          { t: 0, label: '0 %' }, { t: 0.5, label: '50 %' }, { t: 1, label: '100 %' }] },
+      }
+    }
     case 'seguidores': {
       // escala logarítmica: la mayoría tiene pocos seguidores y unos pocos, cientos
       const vals = persons.map(n => n.seguidores ?? 0)
@@ -156,6 +183,9 @@ export function makeScale(mode: ColorMode, nodes: GNode[], theme: Theme, fmt: (v
     }
   }
 }
+
+/** color de una posición ideológica (−1…+1) con la paleta divergente */
+export const ideologyColor = (v: number, theme: Theme) => lerpStops(DIV[theme], 0.5 + 0.5 * Math.max(-1, Math.min(1, v)))
 
 export const EDGE_TYPES = [
   { key: 'trabajo', label: 'Trabajo' },

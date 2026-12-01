@@ -2,7 +2,7 @@ import { Building2, Landmark, MapPin } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, type Fiscal, type FirmDetail, type MinistryDetail } from '../api'
 import { CATEGORICAL, type Theme } from '../colors'
-import { eventLabel, SECTOR, eur, eurShort, int, label, pct } from '../format'
+import { CLASE_EMPRESA, eventLabel, SECTOR, eur, eurShort, int, label, pct } from '../format'
 import { Fragment } from 'react'
 import { Loading, Section, Sparkline, Stat } from '../ui'
 import { EntityLink } from './common'
@@ -104,7 +104,12 @@ export function FirmPanel({ run, id, onSelect, mes, fiscal, theme }: { run: stri
             <span><MapPin size={12} /> {d.region}</span><span className="dot" />
             <span className="mono muted">{d.id}</span>
           </div>
-          <span className="badge">{!cur ? `Aún no existe (abre en el mes ${d.creada_mes})` : closed ? 'Cerrada' : d.creada_mes > 0 ? `Abierta en el mes ${d.creada_mes}` : 'Activa'}</span>
+          <div className="badges">
+            {d.clase && <span className="badge">{label(CLASE_EMPRESA, d.clase)}</span>}
+            {d.nacional && <span className="badge">Nacional · vende y contrata en toda España</span>}
+            {d.duenio_trabaja && <span className="badge">El dueño trabaja en ella</span>}
+            <span className="badge">{!cur ? `Aún no existe (abre en el mes ${d.creada_mes})` : closed ? 'Cerrada' : d.creada_mes > 0 ? `Abierta en el mes ${d.creada_mes}` : 'Activa'}</span>
+          </div>
         </div>
       </div>
       {cur && (

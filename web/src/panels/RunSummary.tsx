@@ -1,7 +1,9 @@
-import { Fragment } from 'react'
+import { useEffect, useState } from 'react'
+import { api, type Escala } from '../api'
 import type { Fiscal, GNode, GraphData, Metrics, RunInfo } from '../api'
-import { EDGE_TYPES } from '../colors'
-import { eur, int, mm, pct } from '../format'
+import IdeologyPlane from '../IdeologyPlane'
+import type { Theme } from '../colors'
+import { dec, eur, int, mm, pct } from '../format'
 import { BarList, Section, Sparkline } from '../ui'
 
 const KPIS: { key: string; label: string; fmt: (v: number) => string }[] = [
@@ -46,15 +48,21 @@ function partidas(m: Metrics) {
   return [...g.entries()].sort((a, b) => b[1].total - a[1].total)
 }
 
-export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot }: {
+const OPINION: { key: string; label: string; fmt: (v: number) => string }[] = [
+  { key: 'ideologia_cis_media', label: 'Autoubicación media (1–10)', fmt: v => dec(v) },
+  { key: 'ideologia_dispersion', label: 'Polarización (dispersión)', fmt: v => v.toFixed(2).replace('.', ',') },
+  { key: 'ideologia_izquierda', label: 'A la izquierda (< 4,5)', fmt: v => pct(v, 0) },
+  { key: 'ideologia_derecha', label: 'A la derecha (> 6,5)', fmt: v => pct(v, 0) },
+  { key: 'satisfaccion_gobierno', label: 'Satisfacción con el gobierno', fmt: v => pct(v, 0) },
+  { key: 'confianza_institucional', label: 'Confianza institucional', fmt: v => pct(v, 0) },
+]
+
+export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot, theme }: {
   run: RunInfo | undefined; metrics: Metrics[]; data: GraphData | null; mes?: number
-  fiscal: Fiscal | null; onSpot: (pred: ((n: GNode) => boolean) | null) => void
+  fiscal: Fiscal | null; onSpot: (pred: ((n: GNode) => boolean) | null) => void; theme: Theme
 }) {
   const at = mes === undefined ? metrics.length - 1 : Math.min(mes, metrics.length - 1)
   const m = metrics[at]
-  const counts = new Map<string, number>()
-  for (const e of data?.edges ?? []) counts.set(e.tipo, (counts.get(e.tipo) ?? 0) + 1)
-  const n = (t: string) => data?.nodes.filter(x => x.tipo === t).length ?? 0
   const maxPct = Math.max(...(fiscal?.tramos.map(t => t.pct_recaudacion) ?? [1]), 1e-9)
   const toMM = (v: number) => (fiscal ? (v * 12 * fiscal.escala) / 1e9 : 0)
   const spotTramo = (key: string | null) => {
@@ -88,6 +96,31 @@ export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot }: 
           })}
         </div>
       </Section>
+
+      {m && m.ideologia_cis_media !== undefined && (
+        <Section title="Opinión pública" aside={<span className="muted tiny">homofilia {(m.homofilia_ideologica ?? 0).toFixed(2).replace('.', ',')}</span>}>
+          <div className="kpis">
+            {OPINION.map(k => {
+              const vals = metrics.map(x => Number(x[k.key] ?? 0))
+              return (
+                <div className="kpi" key={k.key}>
+                  <div className="stat-label">{k.label}</div>
+                  <div className="stat-value">{k.fmt(vals[at])}</div>
+                  <Sparkline values={vals} fmt={k.fmt} height={30} marker={at} />
+                </div>
+              )
+            })}
+          </div>
+          {data && (
+            <div style={{ marginTop: 12 }}>
+              <div className="spark-label">Cada punto es una persona · mes {data.mes}</div>
+              <IdeologyPlane theme={theme} size={400}
+                points={data.nodes.filter(n => n.tipo === 'persona' && n.econ !== undefined).map(n => ({ id: n.id, econ: n.econ!, cult: n.cult! }))} />
+            </div>
+          )}
+          <p className="hint block">Dos ejes: económico (redistribución ↔ mercado) y cultural (progresista ↔ conservador); la escala 1–10 los combina, como la autoubicación del CIS. «Homofilia» = parecido ideológico entre personas conectadas (0 = ninguno).</p>
+        </Section>
+      )}
 
       <Section title="Cuentas del Estado" aside={<span className="muted tiny">anualizado · España</span>}>
         <div className="kpis">
@@ -148,16 +181,50 @@ export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot }: 
         </Section>
       )}
 
-      {data && (
-        <Section title={`En el grafo · mes ${data.mes}`}>
-          <dl className="kv">
-            <dt>Personas</dt><dd>{int(n('persona'))}</dd>
-            <dt>Empresas</dt><dd>{int(n('empresa'))}</dd>
-            <dt>Empleadores públicos</dt><dd>{int(n('ministerio'))}</dd>
-            {EDGE_TYPES.map(t => <Fragment key={t.key}><dt>{t.label}</dt><dd>{int(counts.get(t.key) ?? 0)} relaciones</dd></Fragment>)}
-          </dl>
-        </Section>
-      )}
+      {data && <ScaleSection data={data} />}
     </div>
+  )
+}
+
+/** Escala del modelo y estructura de empresas comparada con España (÷ escala). */
+function ScaleSection({ data }: { data: GraphData }) {
+  const [esc, setEsc] = useState<Escala | null>(null)
+  useEffect(() => { api.escala().then(setEsc).catch(() => {}) }, [])
+  const persons = data.nodes.filter(n => n.tipo === 'persona').length
+  const firms = data.nodes.filter(n => n.tipo === 'empresa')
+  const byClass = new Map<string, { n: number; emp: number }>()
+  for (const f of firms) {
+    const e = byClass.get(f.clase ?? '') ?? { n: 0, emp: 0 }
+    e.n++; e.emp += f.empleados ?? 0
+    byClass.set(f.clase ?? '', e)
+  }
+  const empModel = firms.reduce((a, f) => a + (f.empleados ?? 0), 0) || 1
+  const empReal = esc?.empresas.reduce((a, c) => a + c.empleo, 0) ?? 1
+  return (
+    <Section title={`Escala y estructura · mes ${data.mes}`}>
+      {esc && <p className="hint block">Cada persona del modelo representa a <b>{int(esc.escala)}</b> adultos reales:
+        {' '}{int(persons)} agentes ≈ {int(persons * esc.escala / 1e6)} millones de adultos (el modelo no simula menores).</p>}
+      <table className="table">
+        <thead><tr><th>Empresas</th><th className="r">Modelo</th><th className="r">España ÷ {esc ? int(esc.escala) : '…'}</th><th className="r">Empleo modelo</th><th className="r">España</th></tr></thead>
+        <tbody>
+          {(esc?.empresas ?? []).map(c => {
+            const m = byClass.get(c.clase) ?? { n: 0, emp: 0 }
+            return (
+              <tr key={c.clase}>
+                <td>{c.etiqueta}</td>
+                <td className="r mono">{int(m.n)}</td>
+                <td className="r mono muted">{(c.empresas / esc!.escala).toFixed(1).replace('.', ',')}</td>
+                <td className="r mono">{pct(m.emp / empModel, 0)}</td>
+                <td className="r mono muted">{pct(c.empleo / empReal, 0)}</td>
+              </tr>
+            )
+          })}
+          <tr className="foot"><td>Total</td><td className="r mono">{int(firms.length)}</td>
+            <td className="r mono muted">{esc ? int(esc.empresas.reduce((a, c) => a + c.empresas, 0) / esc.escala) : ''}</td><td /><td /></tr>
+        </tbody>
+      </table>
+      <p className="hint block">Las grandes empresas reales serían 0,6 a esta escala: el modelo usa 2 nacionales para respetar su peso en el empleo (≈ 39 %) sin depender de una sola.
+        {esc && <> Fuente: {esc.fuente}.</>} Empleadores públicos: {int(data.nodes.filter(n => n.tipo === 'ministerio').length)}.</p>
+    </Section>
   )
 }

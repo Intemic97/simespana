@@ -324,3 +324,42 @@ def test_absolute_tax_actions():
         policy.validate({"mes": 0, "tipo": "irpf_tramo", "tramo": 9, "nuevo": 0.3})
     with pytest.raises(ValueError):
         policy.validate({"mes": 0, "tipo": "iva_tipo", "tipo_iva": "lujo", "nuevo": 0.3})
+
+
+def test_beliefs_read_only_and_bounded():
+    """Las creencias leen la economía pero no la modifican; los valores quedan en rango."""
+    from collections import defaultdict
+
+    from simespana.beliefs import BeliefModel
+    eco = _small_economy(seed=5)
+    for m in range(3):
+        eco.month = m
+        eco.step()
+    model = BeliefModel(eco.persons, 5)
+    before = [(p.balance, p.status, p.employer, p.tenure) for p in eco.persons]
+    follows = defaultdict(list)
+    model.burn_in(eco, follows, eco.links)
+    for _ in range(3):
+        model.step(eco, follows, eco.links)
+    assert before == [(p.balance, p.status, p.employer, p.tenure) for p in eco.persons]
+    ids = [p.id for p in eco.persons if p.alive]
+    for arr in (model.econ, model.cult):
+        assert all(-1 <= arr[i] <= 1 for i in ids)
+    for arr in (model.sat, model.trust):
+        assert all(0 <= arr[i] <= 1 for i in ids)
+    # un despido baja la satisfacción de esa persona
+    p = next(q for q in eco.persons if q.status == "empleado")
+    sat0 = model.sat[p.id]
+    eco.fire(p, "despido")
+    model.step(eco, follows, eco.links)
+    assert model.sat[p.id] < sat0 - 0.1
+
+
+def test_belief_metrics_and_table(tmp_path):
+    db = tmp_path / "r.db"
+    simulation.run(policy.Scenario(), 300, 3, seed=4, db_path=db, verbose=False)
+    con = sqlite3.connect(db)
+    m = json.loads(con.execute("SELECT data FROM metrics WHERE month=2").fetchone()[0])
+    assert 1 <= m["ideologia_cis_media"] <= 10 and 0 <= m["satisfaccion_gobierno"] <= 1
+    n_alive = con.execute("SELECT COUNT(*) FROM person_month WHERE month=2").fetchone()[0]
+    assert con.execute("SELECT COUNT(*) FROM belief_month WHERE month=2").fetchone()[0] == n_alive

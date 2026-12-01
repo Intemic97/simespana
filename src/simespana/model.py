@@ -34,6 +34,7 @@ class Person:
     tenants: list[int] = field(default_factory=list)
     rent_arrears: float = 0.0            # alquiler impagado acumulado
     months_arrears: int = 0              # meses seguidos sin pagar el alquiler
+    shops: dict[str, int] = field(default_factory=dict)   # tienda habitual por sector (id de empresa)
     # acumuladores del mes en curso
     income_month: float = 0.0
     rental_income_month: float = 0.0
@@ -64,6 +65,9 @@ class Firm:
     revenue_hist: deque = field(default_factory=lambda: deque(maxlen=3))
     cost_hist: deque = field(default_factory=lambda: deque(maxlen=3))
     closed_month: int | None = None
+    owner_works: bool = False            # autónomos y microempresas: el dueño trabaja en ella
+    national: bool = False               # grandes empresas: plantilla de todas las comunidades
+    low_months: int = 0                  # meses seguidos en que el dueño-trabajador gana < ½ SMI
 
     @property
     def account(self) -> str:

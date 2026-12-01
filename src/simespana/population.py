@@ -107,56 +107,8 @@ def generate(n: int, seed: int, params: C.Params):
         gov.employees[m].append(p.id)
     gov.base_headcount = {m: len(v) for m, v in gov.employees.items()}
 
-    # --- Empresas ---------------------------------------------------------------------
-    # Se reparten entre comunidades en proporción a los ocupados del sector privado; el
-    # dueño se busca entre las personas con más ahorro de esa misma comunidad.
-    n_firms = max(len(C.SECTORS), n // C.PERSONS_PER_FIRM)
-    sector_w = {s: v[0] for s, v in C.SECTORS.items()}
-    sizes = rng.pareto(1.2, n_firms) + 1
-    workers_by_region: dict[str, int] = {}
-    for p in private:
-        workers_by_region[p.region] = workers_by_region.get(p.region, 0) + 1
-    rich = sorted(persons, key=lambda q: -q.balance)
-    # cuotas por comunidad (resto mayor) para que las regiones pequeñas no dependan del azar
-    total_w = sum(workers_by_region.values()) or 1
-    quota = {r: n_firms * w / total_w for r, w in workers_by_region.items()}
-    seats = {r: int(q) for r, q in quota.items()}
-    for r in sorted(quota, key=lambda r: -(quota[r] - seats[r]))[: n_firms - sum(seats.values())]:
-        seats[r] += 1
-    firm_regions = [r for r, k in seats.items() for _ in range(k)] or [_choice(rng, regions)] * n_firms
-    rng.shuffle(firm_regions)
-    firms: list[Firm] = []
-    for j in range(n_firms):
-        sector = list(C.SECTORS)[j] if j < len(C.SECTORS) else _choice(rng, sector_w)
-        region = firm_regions[j]
-        local = [q for q in rich if q.region == region][:max(3, len(rich) // 20)]
-        pool = local or rich[: max(n_firms * 3, 1)]
-        owner = pool[int(rng.integers(len(pool)))]
-        f = Firm(id=j, sector=sector, region=region, owner=owner.id, balance=0.0,
-                 wage_level=float(rng.lognormal(0, 0.15)))
-        firms.append(f)
-        if owner.firm_owned is None:
-            owner.firm_owned = j
-    # cada trabajador, en una empresa de su comunidad (con peso por tamaño); una parte
-    # trabaja fuera (desplazados o en remoto) o no hay empresas en su comunidad
-    by_region: dict[str, list[int]] = {}
-    for f in firms:
-        by_region.setdefault(f.region, []).append(f.id)
-    all_ids = [f.id for f in firms]
-    for p in private:
-        ids = by_region.get(p.region)
-        if not ids or rng.random() < C.REMOTE_WORK_SHARE:
-            ids = all_ids
-        w = sizes[ids] / sizes[ids].sum()
-        f = firms[ids[rng.choice(len(ids), p=w)]]
-        f.employees.append(p.id)
-        p.employer = f.account
-        p.gross_salary = sample_salary(rng, p.education, C.SECTORS[f.sector][1],
-                                       f.wage_level, params.smi_monthly,
-                                       hours_week=p.hours_week)
-    for f in firms:  # colchón inicial: 3 meses de coste laboral
-        payroll = sum(persons[i].gross_salary for i in f.employees) * (1 + params.ss_employer)
-        f.balance = round(max(payroll * 3, 15_000), 2)
+    # --- Empresas (tamaños de Cifras PYME a escala) ------------------------------------
+    firms = _make_firms(rng, persons, private, params, regions)
 
     # --- Vivienda: caseros e inquilinos --------------------------------------------
     n_landlords = max(1, int(n * C.LANDLORD_SHARE))
@@ -194,3 +146,150 @@ def generate(n: int, seed: int, params: C.Params):
                 relations.append((min(p.id, q.id), max(p.id, q.id), "familia"))
     relations = sorted(set(relations))
     return persons, firms, gov, relations
+
+
+def _firm_sizes(rng, n_workers: int) -> list[tuple[str, int]]:
+    """Clase y nº de trabajadores de cada empresa, con las proporciones reales por tamaño."""
+    total_emp = sum(c[3] for c in C.FIRM_CLASSES)
+    out: list[tuple[str, int]] = []
+    for key, _, n_firms, emp, lo, hi in C.FIRM_CLASSES:
+        target = n_workers * emp / total_emp                  # trabajadores de esta clase
+        if key == "grande":
+            continue
+        k = max(1, round(n_firms * n_workers / total_emp))
+        if lo == hi:
+            out += [(key, lo)] * k
+            continue
+        # lognormal truncada, reescalada para que el empleo de la clase cuadre con el real
+        raw = rng.lognormal(0, 0.6, k)
+        sizes = np.clip(np.round(raw / raw.mean() * target / k), lo, hi)
+        for _ in range(3):
+            sizes = np.clip(np.round(sizes * target / sizes.sum()), lo, hi)
+        out += [(key, int(x)) for x in sizes]
+    rest = n_workers - sum(s for _, s in out)
+    n_large = max(C.MIN_LARGE_FIRMS, round(C.FIRM_CLASSES[-1][2] * n_workers / total_emp))
+    out += [("grande", max(1, rest // n_large))] * n_large
+    return out
+
+
+def _make_firms(rng, persons: list[Person], private: list[Person], params: C.Params,
+                regions: dict[str, float]) -> list[Firm]:
+    """Crea las empresas con su tamaño real y reparte a los ocupados del sector privado.
+
+    Las grandes son nacionales (plantilla de todas las comunidades); el resto se reparte por
+    comunidades para cuadrar con sus ocupados. En autónomos y microempresas el dueño trabaja
+    en la empresa; en las demás, el dueño es una persona con ahorro de la comunidad.
+    """
+    sizes = _firm_sizes(rng, len(private))
+    rng.shuffle(sizes)
+    workers_by_region: dict[str, list[Person]] = {}
+    for p in private:
+        workers_by_region.setdefault(p.region, []).append(p)
+    for ws in workers_by_region.values():
+        rng.shuffle(ws)
+    # comunidad de cada empresa no grande: la que tenga más trabajadores sin asignar
+    large_share = sum(s for k, s in sizes if k == "grande") / max(1, len(private))
+    capacity = {r: len(ws) * (1 - large_share) for r, ws in workers_by_region.items()}
+    plan = []
+    for key, size in sorted(sizes, key=lambda x: -x[1]):
+        if key == "grande":
+            plan.append((key, size, None))
+            continue
+        r = max(capacity, key=lambda r: capacity[r])
+        capacity[r] -= size
+        plan.append((key, size, r))
+
+    rich = sorted(persons, key=lambda q: -q.balance)
+    demand = sector_demand()
+    firms: list[Firm] = []
+    staff_of: dict[int, list[Person]] = {}
+    # grandes (nacionales) primero, en los sectores con más demanda; el resto, por comunidad,
+    # en el sector con más demanda todavía sin cubrir en esa comunidad
+    assigned = {s: 0.0 for s in demand}
+    leftovers: list[Person] = []
+    larges = [(k, sz) for k, sz, r in plan if k == "grande"]
+    n_private = max(1, len(private))
+    for key, size, region in plan:
+        if key == "grande":
+            continue
+        pool = workers_by_region.get(region, [])
+        staff = [pool.pop() for _ in range(min(size, len(pool)))]
+        if not staff:
+            continue
+        f = Firm(id=len(firms), sector="", region=region, owner=-1, balance=0.0,
+                 wage_level=float(rng.lognormal(0, 0.15)), owner_works=key in ("autonomo", "micro"))
+        firms.append(f)
+        staff_of[f.id] = staff
+    for ws in workers_by_region.values():
+        leftovers += ws
+    rng.shuffle(leftovers)
+    # como en España: supermercados (alimentación), bancos y telecos (servicios), industria…
+    large_sectors = ["alimentacion", "servicios", "industria", "comercio"]
+    for n, (key, size) in enumerate(larges):
+        staff = leftovers[n::len(larges)]
+        hq = _choice(rng, {"Madrid": 0.5, "Cataluña": 0.3, "País Vasco": 0.1, "C. Valenciana": 0.1})
+        sector = large_sectors[n % len(large_sectors)]
+        f = Firm(id=len(firms), sector=sector, region=hq, owner=-1, balance=0.0,
+                 wage_level=float(rng.lognormal(0.08, 0.1)), national=True)
+        firms.append(f)
+        staff_of[f.id] = staff
+        assigned[sector] += len(staff)
+    # sector de las empresas regionales: cuadrar el empleo de cada sector con su demanda
+    # (nacional para las que venden en toda España; regional para el resto)
+    pop_by_region = {}
+    for p in persons:
+        pop_by_region[p.region] = pop_by_region.get(p.region, 0) + 1
+    n_pop = max(1, len(persons))
+    reg_assigned: dict[tuple[str, str], float] = {}
+    for f in sorted((f for f in firms if not f.national), key=lambda f: -len(staff_of[f.id])):
+        size = len(staff_of[f.id])
+        if size >= C.NATIONAL_SALES_FROM:
+            gap = {s: demand[s] * n_private - assigned[s] for s in demand}
+        else:
+            share = pop_by_region.get(f.region, 0) / n_pop
+            gap = {s: demand[s] * n_private * share - reg_assigned.get((f.region, s), 0.0)
+                   - assigned[s] * share for s in demand}
+        f.sector = max(gap, key=lambda s: gap[s] + rng.random() * 1e-6)
+        reg_assigned[(f.region, f.sector)] = reg_assigned.get((f.region, f.sector), 0.0) + size
+
+    for f in firms:
+        staff = staff_of[f.id]
+        if f.owner_works:
+            owner = staff[0]
+        else:
+            top = rich[: max(10, len(rich) // 50)] if f.national else \
+                [q for q in rich if q.region == f.region][: max(3, len(rich) // 100)] or rich[:10]
+            owner = top[int(rng.integers(len(top)))]
+        f.owner = owner.id
+        if owner.firm_owned is None:
+            owner.firm_owned = f.id
+        for p in staff:
+            f.employees.append(p.id)
+            p.employer = f.account
+            p.gross_salary = sample_salary(rng, p.education, C.SECTORS[f.sector][1], f.wage_level,
+                                           params.smi_monthly, hours_week=p.hours_week)
+        payroll = sum(persons[i].gross_salary for i in f.employees) * (1 + params.ss_employer)
+        f.balance = round(max(payroll * 3, 3_000 if f.owner_works else 15_000), 2)
+    return firms
+
+
+def firm_class(n_employees: int, owner_works: bool, national: bool = False) -> str:
+    """Clase de tamaño según los asalariados (el dueño que trabaja no cuenta como asalariado)."""
+    asal = n_employees - (1 if owner_works and n_employees > 0 else 0)
+    if national and asal >= 250:
+        return "grande"
+    if asal <= 0:
+        return "autonomo" if owner_works else "micro"
+    return "micro" if asal < 10 else "pequena" if asal < 50 else "mediana" if asal < 250 else "grande"
+
+
+def sector_demand() -> dict[str, float]:
+    """Peso de cada sector en la demanda total: consumo de los hogares + compras públicas."""
+    total_purchases = sum(v[1] for v in C.MINISTRIES.values())
+    public = {s: 0.0 for s in C.SECTORS}
+    for _, per_adult, sector in C.MINISTRIES.values():
+        public[sector] += per_adult / total_purchases
+    # ≈ 86 % consumo de los hogares y 14 % compras públicas a empresas
+    d = {s: 0.86 * C.CONSUMPTION_SHARES.get(s, 0.0) + 0.14 * public[s] for s in C.SECTORS}
+    tot = sum(d.values())
+    return {s: v / tot for s, v in d.items()}

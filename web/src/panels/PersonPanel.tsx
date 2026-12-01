@@ -2,7 +2,8 @@ import { ArrowDownLeft, ArrowUpRight, MapPin } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { api, type Fiscal, type PersonDetail, type TaxMonth } from '../api'
 import { CATEGORICAL, type Theme } from '../colors'
-import { ESTUDIOS, eventLabel, RELACION, SITUACION, TRANSACCION, VIVIENDA, eur, eurShort, int, label, mm, pct } from '../format'
+import IdeologyPlane from '../IdeologyPlane'
+import { ESTUDIOS, cisScale, cultLabel, dec, econLabel, ideologyLabel, eventLabel, RELACION, SITUACION, TRANSACCION, VIVIENDA, eur, eurShort, int, label, mm, pct } from '../format'
 import { Loading, Section, Sparkline, Stat, StatusStrip, initials } from '../ui'
 import { EntityLink } from './common'
 
@@ -15,6 +16,39 @@ const TAX_PARTS: { key: string; label: string; get: (t: TaxMonth) => number }[] 
   { key: 'iva', label: 'IVA de sus compras (estimado)', get: t => t.iva },
   { key: 'div', label: 'Impuesto sobre dividendos', get: t => t.dividendos },
 ]
+
+function IdeologySection({ d, mes, theme }: { d: PersonDetail; mes: number; theme: Theme }) {
+  const cr = d.creencias ?? []
+  if (!cr.length) return null
+  const upto = cr.filter(c => c.mes <= mes)
+  const cur = upto[upto.length - 1] ?? cr[0]
+  const first = cr[0]
+  const cis = cisScale(cur.econ, cur.cult), cis0 = cisScale(first.econ, first.cult)
+  const moved = cis - cis0
+  const xs = cr.map(c => c.mes)
+  const marker = Math.max(0, cr.indexOf(cur))
+  return (
+    <Section title="Ideología" aside={<span className="muted tiny">mes {cur.mes}</span>}>
+      <div className="ideo-head">
+        <b>{ideologyLabel(cis)}</b>
+        <span className="muted">{dec(cis)} en la escala 1–10</span>
+      </div>
+      <div className="ideo-grid">
+        <IdeologyPlane theme={theme} size={200} trail={upto.map(c => [c.econ, c.cult])} current={[cur.econ, cur.cult]} />
+        <div>
+          <dl className="kv compact">
+            <dt>Económico</dt><dd>{econLabel(cur.econ)} <span className="muted mono">{cur.econ.toFixed(2).replace('.', ',')}</span></dd>
+            <dt>Cultural</dt><dd>{cultLabel(cur.cult)} <span className="muted mono">{cur.cult.toFixed(2).replace('.', ',')}</span></dd>
+            <dt>Desde el mes {first.mes}</dt><dd>{Math.abs(moved) < 0.05 ? 'sin cambios' : `${moved > 0 ? '+' : '−'}${dec(Math.abs(moved))} hacia la ${moved > 0 ? 'derecha' : 'izquierda'}`}</dd>
+          </dl>
+          <Sparkline values={cr.map(c => c.sat)} fmt={v => pct(v, 0)} label="Satisfacción con el gobierno" height={34} xs={xs} marker={marker} />
+          <Sparkline values={cr.map(c => c.trust)} fmt={v => pct(v, 0)} label="Confianza institucional" height={34} xs={xs} marker={marker} color="var(--series-3)" />
+        </div>
+      </div>
+      <p className="hint">La línea es su trayectoria mes a mes (el círculo hueco, el punto de partida). Se mueve por su entorno —familia, amigos, compañeros y cuentas que sigue— y por lo que le pasa: despidos, desahucios, impuestos.</p>
+    </Section>
+  )
+}
 
 function TaxSection({ d, mes, fiscal, theme, he }: { d: PersonDetail; mes: number; fiscal: Fiscal | null; theme: Theme; he: boolean }) {
   if (d.impuestos.length === 0) return (
@@ -133,6 +167,8 @@ export default function PersonPanel({ run, id, theme, color, onSelect, mes, fisc
         <div className="spark-label">Situación laboral</div>
         <StatusStrip items={d.serie.map(m => m.situacion)} colorOf={statusColor} labelOf={k => label(SITUACION, k)} xs={xs} marker={marker} />
       </Section>
+
+      <IdeologySection d={d} mes={cur.mes} theme={theme} />
 
       <TaxSection d={d} mes={cur.mes} fiscal={fiscal && fiscal.mes === cur.mes ? fiscal : null} theme={theme} he={d.sexo !== 'mujer'} />
 

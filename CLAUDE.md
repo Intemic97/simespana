@@ -61,6 +61,12 @@ src/simespana/
   report.py      informe HTML comparativo (plotly) e historial de una persona
   cli.py         comandos: ejecutar, comparar, persona, buscar, servir
   names.py       nombres sintéticos deterministas por (semilla, id): no tocan el RNG
+  beliefs.py     creencias (fase 3, sin LLM): eje económico y cultural (−1…+1), satisfacción con el
+                 gobierno y confianza. Ancla según el perfil (factor izquierda–derecha común a los
+                 dos ejes, edad, estudios, riqueza, situación, región, intereses) y dinámica mensual
+                 Friedkin-Johnsen con confianza acotada y rebote, más shocks económicos (despido,
+                 contratación, desahucio, IRPF, paro nacional). Rodaje de 36 meses antes del mes 0
+                 para que la base sea estable. RNG propio: no altera la economía. Tabla belief_month.
   social.py      red social genérica (seguidores, dirigida): uso según edad, afinidad por intereses,
                  edad y región, popularidad de cola larga; RNG propio → no altera la economía
                  (test_social_network_does_not_change_economy). En `relations`: kind `sigue_a`,
@@ -110,8 +116,7 @@ alquiler (inquilino–casero), propiedad de empresa y red social (sigue a). La
 dirección inquilino → casero se deduce de las transacciones `alquiler`, porque `add_relation`
 guarda las parejas ordenadas por id. Se usa sigma **3** a propósito: la 4 cambió la API.
 
-Rendimiento de referencia: 2.000 personas × 48 meses ≈ 8 s y unos 75 MB de SQLite. Con
-`--semillas 10` en paralelo: ≈ 22 s por escenario y ≈ 800 MB.
+Rendimiento de referencia: 4.050 personas × 48 meses ≈ 14 s y unos 150 MB de SQLite.
 
 `comparar` agrupa las `.db` por nombre de escenario (meta `escenario`); el primer escenario es la
 referencia. La tabla usa la media de los últimos 12 meses de cada semilla, con IC 95 % (t de
@@ -120,11 +125,18 @@ usar las mismas semillas en todos los escenarios.
 
 ## Estado actual de la calibración
 
-Escenario base, media de los últimos 12 meses y de 8 semillas: paro ≈ 9 % (± 3 entre semillas),
-déficit ≈ 2,3 % del PIB, deuda ≈ 106 %, Gini de riqueza ≈ 0,57. El PIB sale bajo (~790 mm €) porque
-solo incluye consumo de los hogares y gasto público. Los parámetros más sensibles para el paro son
-`MEDIAN_GROSS_ANNUAL_SALARY` (25.000 € a tiempo completo, prorrateado por jornada) y los umbrales de
-contratación y despido en `Economy.firms_step` (1,25 y 0,95).
+Escala 1:10.000 (`C.SCALE`): 4.050 agentes adultos ≈ 40,5 millones de adultos (el modelo no simula
+menores). Empresas con la estructura real de Cifras PYME (mayo de 2026): ~150 autónomos, ~115
+micro, ~18 pequeñas, 3 medianas y 2 grandes nacionales (a escala serían 0,6; se usan 2 para
+respetar su ≈ 39 % del empleo sin depender de una sola). En autónomos y micro el dueño trabaja en
+la empresa y cobra el 80 % del margen; cierra si gana < ½ SMI durante 9 meses y un parado de la
+comunidad emprende en su lugar. Los sectores de las empresas cuadran con la demanda (consumo +
+compras públicas); las de 50+ empleados venden en toda España; cada persona tiene su tienda
+habitual por sector (cambia un 5 % al mes); la demanda se reparte en proporción a los empleados.
+
+Base (semillas 42–43, últimos 12 meses): paro ≈ 11,5–13 % (real ≈ 10,5 %), déficit ≈ 2 % del PIB,
+deuda ≈ 108 %, rotación de empresas ≈ 22–26 % anual (real ≈ 10 %; los autónomos rotan más).
+Una simulación de 48 meses tarda ≈ 14 s y ocupa ≈ 150 MB.
 
 Empleo regional: el paro inicial de cada comunidad sigue la EPA (`REGION_UNEMPLOYMENT`); las
 empresas se reparten por cuotas según los ocupados; el 70 % del consumo es local
@@ -132,6 +144,13 @@ empresas se reparten por cuotas según los ocupados; el 70 % del consumo es loca
 comunidades siguen el orden real (Andalucía > Madrid/Cataluña), pero con 2.000 agentes las
 pequeñas (La Rioja, Cantabria, Ceuta y Melilla) tienen 1–2 empresas y su paro es ruido: para
 análisis regional hay que simular más agentes.
+
+Ideología (base, semilla 42): autoubicación media ≈ 4,8 (CIS ≈ 4,7), desviación ≈ 1,9, estable en
+los 48 meses salvo una deriva lenta a la izquierda por relevo generacional. Pendiente: la forma
+(el CIS concentra mucha gente en el 5) y la homofilia (0,08; en redes reales 0,3–0,5). La
+satisfacción con el gobierno baja con el tiempo (desgaste: los despidos pesan más que las
+contrataciones). `MODEL_VERSION` (simulation.py) marca como desactualizadas las ejecuciones de
+versiones anteriores: súbela al cambiar el modelo.
 
 Vivienda: quien no tiene saldo para el alquiler no paga y acumula deuda; tras `eviction_months`
 (12 por defecto) es desahuciado (vuelve con la familia) y el piso se vuelve a alquilar a alguien
@@ -151,9 +170,13 @@ el asterisco de significación del informe.
 1. ✅ Motor económico, historial y escenarios
 2. ✅ Comparativa de políticas (informe HTML)
 3. ✅ Varias semillas por escenario e intervalos en el informe (diferencias emparejadas)
-4. ⏳ **Siguiente propuesto:** Fase 3: creencias e ideología por agente (vector numérico) más reacciones con LLM ante
-   eventos y encuestas mensuales (satisfacción, intención de voto). Calibrar la distribución
-   inicial con datos del CIS.
+4. Fase 3: creencias e ideología por agente (vectores, sin LLM).
+   - ✅ Entrega 1: dos ejes, satisfacción y confianza; influencia social por el grafo; efecto de la
+     economía personal y del país; mapa coloreado por ideología, plano ideológico en la ficha y
+     en el resumen; indicadores de opinión en la comparación de escenarios.
+   - ⏳ Entrega 2: contenidos y campañas en la red social (cascadas, amplificación del algoritmo,
+     influencers) y cámaras de eco (dejar de seguir / seguir por afinidad).
+   - ⏳ Entrega 3: intención de voto por partido y calibración con microdatos del CIS.
 5. ⏳ Fase 4: red social. ✅ Ya existe el grafo de seguidores (social.py). Falta: publicaciones y
    vídeos, difusión, cámaras de eco. Modelos clásicos de opinión (DeGroot, *bounded confidence*) para toda la población y un
    LLM para los agentes "con voz". Se puede valorar OASIS (camel-ai).
