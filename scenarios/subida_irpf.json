@@ -2,7 +2,21 @@
   "nombre": "Subida IRPF +3 pts (tramos altos)",
   "descripcion": "Desde el mes 12, +3 puntos de IRPF a partir del tercer tramo (>20.200 €) y +2 puntos en Sociedades.",
   "acciones": [
-    {"mes": 12, "tipo": "irpf_tipos", "delta_puntos": 3, "desde_tramo": 2},
-    {"mes": 12, "tipo": "sociedades", "nuevo": 0.27}
+    {
+      "mes": 12,
+      "tipo": "irpf_tipos",
+      "delta_puntos": 3,
+      "desde_tramo": 2
+    },
+    {
+      "mes": 12,
+      "tipo": "sociedades",
+      "nuevo": 0.27
+    },
+    {
+      "mes": 12,
+      "tipo": "tope_alquiler",
+      "maximo_mensual": 1375
+    }
   ]
 }
