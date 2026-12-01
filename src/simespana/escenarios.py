@@ -141,7 +141,7 @@ class DeleteRunsIn(BaseModel):
 
 class SimulationIn(BaseModel):
     escenario: str
-    semillas: int = 10
+    semillas: int = 3
     personas: int = 2000
     meses: int = 48
     con_base: bool = True

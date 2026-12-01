@@ -6,7 +6,8 @@ import { Loading, Section } from '../ui'
 
 type View = { kind: 'lista' } | { kind: 'editar'; scenario: Scenario | null } | { kind: 'comparar'; id: string }
 
-const SEEDS = [5, 10, 20]
+const SEEDS = [1, 2, 3]
+const DEFAULT_SEEDS = 3   // con 1 semilla no hay intervalos de confianza
 
 // ------------------------------------------------------------------ formato de indicadores
 function fmtKpi(fmt: KpiDef['fmt'], v: number): string {
@@ -260,12 +261,12 @@ function RunsManager({ currentRun, busy, onChanged }: { currentRun: string; busy
 }
 
 function SimulateButton({ disabled, onRun }: { disabled: boolean; onRun: (n: number) => void }) {
-  const [n, setN] = useState(10)
+  const [n, setN] = useState(DEFAULT_SEEDS)
   return (
     <span className="sim-btn">
       <button className="btn small primary" disabled={disabled} onClick={() => onRun(n)}><Play size={12} /> Simular</button>
       <select value={n} onChange={e => setN(Number(e.target.value))} disabled={disabled} title="Semillas">
-        {SEEDS.map(s => <option key={s} value={s}>{s} semillas</option>)}
+        {SEEDS.map(s => <option key={s} value={s}>{s} {s === 1 ? 'semilla' : 'semillas'}</option>)}
       </select>
     </span>
   )
@@ -279,7 +280,7 @@ function Editor({ initial, levers, onBack, onSaved }: {
   const [descripcion, setDescripcion] = useState(initial?.descripcion ?? '')
   const [acts, setActs] = useState<Action[]>(initial?.acciones ?? [])
   const [mes, setMes] = useState(12)
-  const [seeds, setSeeds] = useState(10)
+  const [seeds, setSeeds] = useState(DEFAULT_SEEDS)
   const [open, setOpen] = useState<Set<string>>(new Set(['Impuestos']))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -367,7 +368,7 @@ function Editor({ initial, levers, onBack, onSaved }: {
         <button className="btn" disabled={saving} onClick={() => save(false)}><Save size={14} /> Guardar</button>
         <span className="sim-btn">
           <button className="btn primary" disabled={saving} onClick={() => save(true)}><Play size={13} /> Guardar y simular</button>
-          <select value={seeds} onChange={e => setSeeds(Number(e.target.value))}>{SEEDS.map(s => <option key={s} value={s}>{s} semillas</option>)}</select>
+          <select value={seeds} onChange={e => setSeeds(Number(e.target.value))}>{SEEDS.map(s => <option key={s} value={s}>{s} {s === 1 ? 'semilla' : 'semillas'}</option>)}</select>
         </span>
       </div>
     </div>
