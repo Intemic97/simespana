@@ -354,12 +354,20 @@ h2, h3 { margin: 0; }
 .scen-actions { list-style: none; margin: 0; padding: 0; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
 .scen-actions li { display: flex; gap: 8px; align-items: center; }
 .scen-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.sim-btn { display: inline-flex; align-items: stretch; }
-.sim-btn .btn { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-top: 0; }
+.sim-btn { display: inline-flex; align-items: stretch; height: 34px; }
+.scen-buttons .sim-btn { height: 30px; }
+.sim-btn .btn { height: 100%; margin-top: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .sim-btn select {
-  height: 100%; align-self: stretch; border: 1px solid var(--accent); border-left: 1px solid rgb(255 255 255 / .25);
-  background: var(--accent); color: var(--accent-text); font: inherit; font-size: 12px; padding: 0 4px; border-radius: 0 7px 7px 0;
+  -webkit-appearance: none; appearance: none; height: 100%; margin: 0; cursor: pointer;
+  padding: 0 28px 0 12px; font: inherit; font-size: 12.5px; font-weight: 500;
+  color: var(--accent-text); background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center;
+  border: 1px solid var(--accent); border-left: 1px solid rgb(255 255 255 / .22); border-radius: 0 9px 9px 0;
 }
+.scen-buttons .sim-btn select { border-radius: 0 7px 7px 0; font-size: 12px; }
+.sim-btn select:hover:not(:disabled) { opacity: .88; }
+.sim-btn select:disabled { opacity: .6; cursor: default; }
+:root[data-theme="dark"] .sim-btn select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23121212' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); border-left-color: rgb(0 0 0 / .25); }
 .progress { position: relative; height: 22px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
 .progress span { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--series-1) 22%, transparent); transition: width .5s; }
 .progress em { position: relative; font-style: normal; font-size: 11.5px; padding: 0 8px; line-height: 22px; color: var(--text-2); }
