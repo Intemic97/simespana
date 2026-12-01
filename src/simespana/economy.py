@@ -64,7 +64,8 @@ class Economy:
         self.initial_population = len(persons)
         self.vacant: list[tuple[int, str, float]] = []    # (casero, comunidad, alquiler) libres
         self.evictions_month = 0
-        self.pending_entries: list[tuple[str, str]] = []   # (sector, comunidad) por reponer
+        # empresas por reponer: (sector, comunidad, el dueño trabaja en ella, nacional)
+        self.pending_entries: list[tuple[str, str, bool, bool]] = []
         self.links: dict[int, list[tuple[int, str]]] = {}
         for a, b, kind in relations or []:
             self.links.setdefault(a, []).append((b, kind))
@@ -376,15 +377,22 @@ class Economy:
         for s in C.SECTORS:
             alive = [f for f in self.firms if f.alive and f.sector == s]
             if alive:
-                w = np.array([len(f.employees) + 1.0 for f in alive])
+                w = np.array([max(1.0, len(f.employees)) for f in alive])
                 tables[s] = (alive, w / w.sum())
             for f in alive:
                 groups.setdefault((s, f.region), []).append(f)
+        # las grandes y medianas (50+ empleados) venden en todas las comunidades
+        national = [f for f in self.firms if f.alive and (f.national or len(f.employees) >= C.NATIONAL_SALES_FROM)]
+        regions = {r for _, r in groups} | {p.region for p in self.persons if p.alive}
+        for f in national:
+            for r in regions:
+                if f not in groups.setdefault((f.sector, r), []):
+                    groups[(f.sector, r)].append(f)
         by_region: dict[str, list[Firm]] = {}
         for (s, r), fs in groups.items():
             by_region.setdefault(r, []).extend(fs)
         for key, fs in list(groups.items()) + list(by_region.items()):
-            w = np.array([len(f.employees) + 1.0 for f in fs])
+            w = np.array([max(1.0, len(f.employees)) for f in fs])
             local[key] = (fs, w / w.sum())
         tables["__local__"] = local
         return tables
@@ -405,11 +413,17 @@ class Economy:
             for sector, share in p.consumption_prefs.items():
                 if sector not in tables:
                     continue
-                firms, w = tables[sector]
-                if self.rng.random() < C.LOCAL_CONSUMPTION:
-                    # gasto local: empresa del sector en la comunidad o, si no hay, otra de la comunidad
-                    firms, w = local.get((sector, p.region)) or local.get(p.region) or (firms, w)
-                f = firms[self.rng.choice(len(firms), p=w)]
+                # cada persona tiene su tienda habitual por sector; cambia de vez en cuando o si cierra
+                fid = p.shops.get(sector)
+                if fid is not None and self.firms[fid].alive and self.rng.random() >= C.SHOP_SWITCH:
+                    f = self.firms[fid]
+                else:
+                    firms, w = tables[sector]
+                    if self.rng.random() < C.LOCAL_CONSUMPTION:
+                        # gasto local: empresa del sector en la comunidad o, si no hay, otra de la comunidad
+                        firms, w = local.get((sector, p.region)) or local.get(p.region) or (firms, w)
+                    f = firms[self.rng.choice(len(firms), p=w)]
+                    p.shops[sector] = f.id
                 amount = L.transfer(m, "consumo", p, f, spend * share, {"sector": sector})
                 vat = amount * pr.vat_rates[sector] / (1 + pr.vat_rates[sector])
                 f.vat_due += vat
@@ -457,16 +471,38 @@ class Economy:
                 gov.add_revenue("ahorro", tax)
                 owner.income_month += gross - tax
 
-            k = max(1, round(0.05 * len(f.employees)))
+            # autónomos y micro: el dueño cobra lo que deja el negocio (80 % del margen sobre el
+            # resto de la plantilla; el 20 % se queda en la empresa). Contrata si el margen da para
+            # otro sueldo, despide si no llega a ½ SMI y cierra si así sigue 6 meses.
+            if f.owner_works and f.owner in f.employees:
+                owner = self.persons[f.owner]
+                others = max(0.0, avg_cost - owner.gross_salary * (1 + pr.ss_employer))
+                margin = (avg_rev - others) / (1 + pr.ss_employer)
+                floor = pr.smi_monthly * C.OWNER_MIN_SMI
+                f.low_months = f.low_months + 1 if margin < floor else 0
+                firable = [i for i in f.employees if i != f.owner]
+                if f.low_months >= C.OWNER_GIVE_UP_MONTHS or f.balance < -6 * max(avg_cost, 1.0):
+                    self.close_firm(f)
+                elif margin > 2 * pr.smi_monthly and f.balance > 3 * (others + pr.smi_monthly) \
+                        and self.rng.random() < 0.5:
+                    self.hire(f.account, f.region)
+                elif margin < floor and firable and self.rng.random() < 0.5:
+                    self.fire(self.persons[firable[int(self.rng.integers(len(firable)))]], "despido")
+                owner.gross_salary = round(float(np.clip(0.8 * margin, floor, 4 * pr.smi_monthly)), 2)
+                f.revenue_month = f.labor_cost_month = f.vat_due = 0.0
+                continue
+
+            k = max(1, round((0.02 if f.national else 0.05) * len(f.employees)))
+            firable = list(f.employees)
             if f.balance < -avg_cost or (f.balance < 0 and not f.employees):
                 self.close_firm(f)
             elif avg_rev > 1.25 * avg_cost and f.balance > 2 * avg_cost and self.rng.random() < 0.6:
                 for _ in range(k):
-                    self.hire(f.account, f.region)
-            elif (avg_rev < 0.95 * avg_cost or f.balance < avg_cost) and f.employees \
+                    self.hire(f.account, None if f.national else f.region)
+            elif (avg_rev < 0.95 * avg_cost or f.balance < avg_cost) and firable \
                     and self.rng.random() < 0.6:
-                for _ in range(min(k, len(f.employees))):
-                    i = f.employees[int(self.rng.integers(len(f.employees)))]
+                for _ in range(min(k, len(firable))):
+                    i = firable.pop(int(self.rng.integers(len(firable))))
                     self.fire(self.persons[i], "despido")
             f.revenue_month = f.labor_cost_month = f.vat_due = 0.0
 
@@ -479,12 +515,21 @@ class Economy:
             owner.firm_owned = None
         self.ledger.event(self.month, "cierre_empresa", f.account, owner.account,
                           {"sector": f.sector, "saldo": round(f.balance, 2)})
-        self.pending_entries.append((f.sector, f.region))
+        self.pending_entries.append((f.sector, f.region, f.owner_works, f.national))
 
     def firm_entry(self) -> None:
-        if not self.pending_entries or self.rng.random() > 0.35:
+        """Cada empresa cerrada se repone con probabilidad 0,35 al mes (en su misma comunidad)."""
+        pending, self.pending_entries = self.pending_entries, []
+        for entry in pending:
+            if self.rng.random() > 0.35:
+                self.pending_entries.append(entry)
+            else:
+                self._open_firm(*entry)
+
+    def _open_firm(self, sector: str, region: str, owner_works: bool, national: bool) -> None:
+        if owner_works:                 # autónomos y micro: emprende un parado de la comunidad
+            self.start_own_business(sector, region)
             return
-        sector, region = self.pending_entries.pop(0)
         rich = [p for p in self.persons if p.balance > 30_000 and p.firm_owned is None
                 and p.status != JUBILADO]
         if not rich:
@@ -494,16 +539,41 @@ class Economy:
         pool = local or rich
         owner = pool[int(self.rng.integers(len(pool)))]
         f = Firm(id=len(self.firms), sector=sector, region=region, owner=owner.id,
-                 balance=0.0, wage_level=float(self.rng.lognormal(0, 0.15)))
+                 balance=0.0, wage_level=float(self.rng.lognormal(0, 0.15)), national=national)
         self.firms.append(f)
         self.ledger.register(f)
         owner.firm_owned = f.id
         self.ledger.transfer(self.month, "capital_inicial", owner, f, 15_000.0)
         self.ledger.event(self.month, "apertura_empresa", f.account, owner.account,
                           {"sector": sector})
-        self.ledger.db.execute("INSERT INTO firms VALUES (?,?,?,?,?)",
-                               (f.id, f.sector, f.region, f.owner, self.month))
-        self.hire(f.account, f.region)
+        self.ledger.db.execute("INSERT INTO firms VALUES (?,?,?,?,?,?,?)",
+                               (f.id, f.sector, f.region, f.owner, self.month, 0, int(f.national)))
+        self.hire(f.account, None if f.national else f.region)
+
+    def start_own_business(self, sector: str, region: str) -> None:
+        """Un parado de la comunidad se hace autónomo: aporta capital y trabaja en su empresa."""
+        pool = [p for p in self.persons if p.status == PARADO and p.region == region
+                and p.balance > 1_000 and p.firm_owned is None and 22 <= p.age <= 62]
+        if not pool:
+            self.pending_entries.append((sector, region, True, False))   # se reintenta más tarde
+            return
+        owner = pool[int(self.rng.integers(len(pool)))]
+        f = Firm(id=len(self.firms), sector=sector, region=region, owner=owner.id, balance=0.0,
+                 wage_level=float(self.rng.lognormal(0, 0.15)), owner_works=True)
+        self.firms.append(f)
+        self.ledger.register(f)
+        owner.firm_owned = f.id
+        self.ledger.transfer(self.month, "capital_inicial", owner, f, min(3_000.0, owner.balance * 0.6))
+        self.ledger.event(self.month, "apertura_empresa", f.account, owner.account,
+                          {"sector": sector, "autonomo": True})
+        self.ledger.db.execute("INSERT INTO firms VALUES (?,?,?,?,?,?,?)",
+                               (f.id, f.sector, f.region, f.owner, self.month, 1, 0))
+        f.employees.append(owner.id)
+        owner.gross_salary = sample_salary(self.rng, owner.education, C.SECTORS[sector][1], f.wage_level,
+                                           self.params.smi_monthly, self.price_index, owner.hours_week)
+        owner.status, owner.employer, owner.months_unemployed = EMPLEADO, f.account, 0
+        self.ledger.event(self.month, "contratacion", owner.account, f.account,
+                          {"salario_bruto": owner.gross_salary, "autonomo": True})
 
     def step(self) -> None:
         self.gov.reset_month()

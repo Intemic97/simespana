@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS persons (
     id INTEGER PRIMARY KEY, age REAL, sex TEXT, region TEXT, education TEXT,
     hours_week INTEGER, shift TEXT, interests TEXT, tenure TEXT);
 CREATE TABLE IF NOT EXISTS firms (
-    id INTEGER PRIMARY KEY, sector TEXT, region TEXT, owner INTEGER, created_month INTEGER);
+    id INTEGER PRIMARY KEY, sector TEXT, region TEXT, owner INTEGER, created_month INTEGER,
+    owner_works INTEGER DEFAULT 0, national INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS relations (
     a INTEGER, b INTEGER, kind TEXT, since_month INTEGER);
 CREATE TABLE IF NOT EXISTS person_month (

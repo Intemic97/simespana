@@ -38,8 +38,9 @@ const ALL_EDGE_TYPES = new Set(EDGE_TYPES.map(e => e.key as string))
 const focusTypes = (checked: Set<string>) => (checked.size ? checked : ALL_EDGE_TYPES)
 
 function baseSize(n: GNode, mode: SizeMode, degree: number, maxSaldo: number): number {
-  if (n.tipo === 'empresa') return 3.5 + 1.6 * Math.sqrt(n.empleados ?? 0)
-  if (n.tipo === 'ministerio') return 5 + 1.2 * Math.sqrt(n.empleados ?? 0)
+  // escala logarítmica: un autónomo y una empresa de 350 personas se distinguen sin tapar el mapa
+  if (n.tipo === 'empresa') return 3 + 2.4 * Math.log2(1 + (n.empleados ?? 0))
+  if (n.tipo === 'ministerio') return 4 + 2.4 * Math.log2(1 + (n.empleados ?? 0))
   if (mode === 'saldo') return 1.6 + 7 * Math.sqrt(Math.max(0, n.saldo ?? 0) / maxSaldo)
   if (mode === 'conexiones') return 1.4 + 1.1 * Math.sqrt(degree)
   if (mode === 'seguidores') return 1.6 + 1.3 * Math.sqrt(n.seguidores ?? 0)

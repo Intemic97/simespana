@@ -1,6 +1,6 @@
-import { Fragment } from 'react'
+import { useEffect, useState } from 'react'
+import { api, type Escala } from '../api'
 import type { Fiscal, GNode, GraphData, Metrics, RunInfo } from '../api'
-import { EDGE_TYPES } from '../colors'
 import IdeologyPlane from '../IdeologyPlane'
 import type { Theme } from '../colors'
 import { dec, eur, int, mm, pct } from '../format'
@@ -63,9 +63,6 @@ export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot, th
 }) {
   const at = mes === undefined ? metrics.length - 1 : Math.min(mes, metrics.length - 1)
   const m = metrics[at]
-  const counts = new Map<string, number>()
-  for (const e of data?.edges ?? []) counts.set(e.tipo, (counts.get(e.tipo) ?? 0) + 1)
-  const n = (t: string) => data?.nodes.filter(x => x.tipo === t).length ?? 0
   const maxPct = Math.max(...(fiscal?.tramos.map(t => t.pct_recaudacion) ?? [1]), 1e-9)
   const toMM = (v: number) => (fiscal ? (v * 12 * fiscal.escala) / 1e9 : 0)
   const spotTramo = (key: string | null) => {
@@ -184,16 +181,50 @@ export default function RunSummary({ run, metrics, data, mes, fiscal, onSpot, th
         </Section>
       )}
 
-      {data && (
-        <Section title={`En el grafo · mes ${data.mes}`}>
-          <dl className="kv">
-            <dt>Personas</dt><dd>{int(n('persona'))}</dd>
-            <dt>Empresas</dt><dd>{int(n('empresa'))}</dd>
-            <dt>Empleadores públicos</dt><dd>{int(n('ministerio'))}</dd>
-            {EDGE_TYPES.map(t => <Fragment key={t.key}><dt>{t.label}</dt><dd>{int(counts.get(t.key) ?? 0)} relaciones</dd></Fragment>)}
-          </dl>
-        </Section>
-      )}
+      {data && <ScaleSection data={data} />}
     </div>
+  )
+}
+
+/** Escala del modelo y estructura de empresas comparada con España (÷ escala). */
+function ScaleSection({ data }: { data: GraphData }) {
+  const [esc, setEsc] = useState<Escala | null>(null)
+  useEffect(() => { api.escala().then(setEsc).catch(() => {}) }, [])
+  const persons = data.nodes.filter(n => n.tipo === 'persona').length
+  const firms = data.nodes.filter(n => n.tipo === 'empresa')
+  const byClass = new Map<string, { n: number; emp: number }>()
+  for (const f of firms) {
+    const e = byClass.get(f.clase ?? '') ?? { n: 0, emp: 0 }
+    e.n++; e.emp += f.empleados ?? 0
+    byClass.set(f.clase ?? '', e)
+  }
+  const empModel = firms.reduce((a, f) => a + (f.empleados ?? 0), 0) || 1
+  const empReal = esc?.empresas.reduce((a, c) => a + c.empleo, 0) ?? 1
+  return (
+    <Section title={`Escala y estructura · mes ${data.mes}`}>
+      {esc && <p className="hint block">Cada persona del modelo representa a <b>{int(esc.escala)}</b> adultos reales:
+        {' '}{int(persons)} agentes ≈ {int(persons * esc.escala / 1e6)} millones de adultos (el modelo no simula menores).</p>}
+      <table className="table">
+        <thead><tr><th>Empresas</th><th className="r">Modelo</th><th className="r">España ÷ {esc ? int(esc.escala) : '…'}</th><th className="r">Empleo modelo</th><th className="r">España</th></tr></thead>
+        <tbody>
+          {(esc?.empresas ?? []).map(c => {
+            const m = byClass.get(c.clase) ?? { n: 0, emp: 0 }
+            return (
+              <tr key={c.clase}>
+                <td>{c.etiqueta}</td>
+                <td className="r mono">{int(m.n)}</td>
+                <td className="r mono muted">{(c.empresas / esc!.escala).toFixed(1).replace('.', ',')}</td>
+                <td className="r mono">{pct(m.emp / empModel, 0)}</td>
+                <td className="r mono muted">{pct(c.empleo / empReal, 0)}</td>
+              </tr>
+            )
+          })}
+          <tr className="foot"><td>Total</td><td className="r mono">{int(firms.length)}</td>
+            <td className="r mono muted">{esc ? int(esc.empresas.reduce((a, c) => a + c.empresas, 0) / esc.escala) : ''}</td><td /><td /></tr>
+        </tbody>
+      </table>
+      <p className="hint block">Las grandes empresas reales serían 0,6 a esta escala: el modelo usa 2 nacionales para respetar su peso en el empleo (≈ 39 %) sin depender de una sola.
+        {esc && <> Fuente: {esc.fuente}.</>} Empleadores públicos: {int(data.nodes.filter(n => n.tipo === 'ministerio').length)}.</p>
+    </Section>
   )
 }

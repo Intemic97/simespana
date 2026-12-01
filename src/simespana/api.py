@@ -16,7 +16,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import escenarios, fiscal
+from . import config as C
 from .names import firm_name, ministry_name, person_name
+from .population import firm_class
 
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
@@ -67,6 +69,14 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
         db.close()
         return rows
 
+    @app.get("/api/escala")
+    def escala() -> dict:
+        """Escala del modelo y estructura real de las empresas (para comparar en la interfaz)."""
+        return {"escala": C.SCALE, "poblacion_adulta": C.ADULT_POPULATION,
+                "empresas": [{"clase": k, "etiqueta": lab, "empresas": n, "empleo": e}
+                             for k, lab, n, e, _, _ in C.FIRM_CLASSES],
+                "fuente": "Cifras PYME (Ministerio de Industria), mayo de 2026; INE, 1-ene-2025"}
+
     @app.get("/api/fiscal")
     def fiscal_month(run: str, mes: int | None = Query(None, ge=0)) -> dict:
         db = connect(run)
@@ -107,15 +117,18 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
             if b:
                 n["econ"], n["cult"], n["sat"] = b
         owners = _firm_owners(db, m)
+        flags = _firm_flags(db)
         for r in db.execute(
                 "SELECT f.id, f.sector, f.region, fm.employees, fm.balance, fm.revenue "
                 "FROM firm_month fm JOIN firms f ON f.id = fm.id "
                 "WHERE fm.month = ? AND fm.alive = 1", (m,)):
             fid = r["id"]
+            works, national = flags.get(fid, (False, False))
             nodes.append({"id": f"F{fid}", "tipo": "empresa",
                           "nombre": firm_name(seed, fid, r["sector"]), "sector": r["sector"],
                           "region": r["region"], "empleados": r["employees"],
-                          "saldo": r["balance"], "ventas": r["revenue"]})
+                          "saldo": r["balance"], "ventas": r["revenue"],
+                          "clase": firm_class(r["employees"], works, national), "nacional": national})
             if owners.get(fid) in person_ids:
                 edges.append({"s": f"P{owners[fid]}", "t": f"F{fid}", "tipo": "propiedad"})
 
@@ -300,7 +313,10 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
             r["cot_empresa"] += sse or 0.0
         impuestos = [{"mes": m, **{k: round(v, 2) for k, v in r.items()}} for m, r in sorted(tax.items())]
         db.close()
+        works, national = _firm_flags(sqlite3.connect(resolve(run))).get(fid, (False, False))
+        n_emp = serie[-1]["empleados"] if serie else 0
         return {"id": acc, "nombre": firm_name(seed, fid, f["sector"]), "sector": f["sector"],
+                "clase": firm_class(n_emp, works, national), "nacional": national, "duenio_trabaja": works,
                 "impuestos": impuestos,
                 "region": f["region"], "creada_mes": f["created_month"],
                 "propietario": {"id": f"P{owner}", "nombre": names(f"P{owner}")},
@@ -345,6 +361,14 @@ def _beliefs_at(db: sqlite3.Connection, month: int) -> dict[str, tuple[float, fl
         return {f"P{r[0]}": (r[1], r[2], r[3]) for r in db.execute(
             "SELECT id, econ, cult, sat FROM belief_month WHERE month = ?", (month,))}
     except sqlite3.OperationalError:              # ejecuciones anteriores a la fase 3
+        return {}
+
+
+def _firm_flags(db: sqlite3.Connection) -> dict[int, tuple[bool, bool]]:
+    """(el dueño trabaja en ella, nacional) de cada empresa; ejecuciones antiguas: (False, False)."""
+    try:
+        return {r[0]: (bool(r[1]), bool(r[2])) for r in db.execute("SELECT id, owner_works, national FROM firms")}
+    except sqlite3.OperationalError:
         return {}
 
 

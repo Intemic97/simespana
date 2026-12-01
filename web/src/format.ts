@@ -78,6 +78,10 @@ export const TRANSACCION: Record<string, string> = {
 
 /** miles de millones de € con un decimal si hace falta: 1.234 mm € / 8,8 mm € */
 export const mm = (v: number) => `${Math.abs(v) >= 100 ? int(v) : dec(v)} mm €`
+export const CLASE_EMPRESA: Record<string, string> = {
+  autonomo: 'Autónomo', micro: 'Microempresa', pequena: 'Pequeña empresa', mediana: 'Mediana empresa', grande: 'Gran empresa',
+}
+
 export const label = (dict: Record<string, string>, k: string | null | undefined) =>
   k ? dict[k] ?? k.replaceAll('_', ' ') : '—'
 

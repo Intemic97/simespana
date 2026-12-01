@@ -38,6 +38,8 @@ export interface GNode {
   sector?: string
   empleados?: number
   ventas?: number
+  clase?: string
+  nacional?: boolean
 }
 
 /** en `red_social`, s sigue a t */
@@ -86,6 +88,9 @@ export interface FirmDetail {
   region: string
   creada_mes: number
   propietario: Ref
+  clase?: string
+  nacional?: boolean
+  duenio_trabaja?: boolean
   impuestos?: { mes: number; sociedades: number; cot_empresa: number; iva: number; irpf_retenido: number; cot_trabajador: number; dividendos: number }[]
   serie: { mes: number; empleados: number; saldo: number; ventas: number; coste_laboral: number; activa: number }[]
   plantilla: Ref[]
@@ -105,6 +110,13 @@ export interface TaxMonth {
   cot_trabajador: number; cot_empresa: number; iva: number; dividendos: number
   pension: number; desempleo: number; imv: number
   paga: number; recibe: number
+}
+
+export interface Escala {
+  escala: number
+  poblacion_adulta: number
+  empresas: { clase: string; etiqueta: string; empresas: number; empleo: number }[]
+  fuente: string
 }
 
 export interface Fiscal {
@@ -139,6 +151,7 @@ export const api = {
   graph: (run: string, mes?: number) => get<GraphData>('graph', { run, mes }),
   metrics: (run: string) => get<Metrics[]>('metrics', { run }),
   fiscal: (run: string, mes?: number) => get<Fiscal>('fiscal', { run, mes }),
+  escala: () => get<Escala>('escala'),
   person: (run: string, id: string) => get<PersonDetail>(`person/${id.slice(1)}`, { run }),
   firm: (run: string, id: string) => get<FirmDetail>(`firm/${id.slice(1)}`, { run }),
   ministry: (run: string, id: string) => get<MinistryDetail>(`ministry/${id.slice(4)}`, { run }),
@@ -190,8 +203,7 @@ export const scenariosApi = {
   list: () => get<Scenario[]>('scenarios'),
   save: (s: Partial<Scenario> & { nombre: string; acciones: Action[] }) => send<Scenario>('POST', 'scenarios', s),
   remove: (id: string) => send<{ ok: boolean }>('DELETE', `scenarios/${id}`),
-  simulate: (escenario: string, semillas: number, personas = 2000) =>
-    send<Job>('POST', 'simulations', { escenario, semillas, personas }),
+  simulate: (escenario: string, semillas: number) => send<Job>('POST', 'simulations', { escenario, semillas }),
   jobs: () => get<Job[]>('simulations'),
   compare: (escenario: string, base = 'base') => get<Comparison>('compare', { escenario, base }),
   deleteRuns: (runs: string[]) => send<{ borradas: string[]; bytes_liberados: number }>('POST', 'runs/delete', { runs }),

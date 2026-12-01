@@ -10,7 +10,11 @@ import copy
 from dataclasses import dataclass, field
 
 # Población adulta (18+) que representa la muestra en conjunto.
-ADULT_POPULATION = 40_000_000
+# Escala: cada agente representa a SCALE personas reales. El modelo solo simula adultos
+# (≈ 40,5 millones de los 49,1 millones de habitantes a 1-ene-2025, INE).
+SCALE = 10_000
+ADULT_POPULATION = 40_500_000
+DEFAULT_PERSONS = round(ADULT_POPULATION / SCALE)      # 4.050 agentes
 
 # Comunidades autónomas: (peso poblacional, multiplicador del alquiler)
 REGIONS: dict[str, tuple[float, float]] = {
@@ -89,6 +93,7 @@ REGION_UNEMPLOYMENT = {
     "Extremadura": 0.150, "Asturias": 0.096, "Navarra": 0.080, "Cantabria": 0.074,
     "La Rioja": 0.086, "Ceuta y Melilla": 0.230,
 }
+SHOP_SWITCH = 0.05                  # prob. mensual de cambiar de tienda habitual en un sector
 LOCAL_CONSUMPTION = 0.7             # parte del gasto que va a empresas de la propia comunidad
 REMOTE_WORK_SHARE = 0.08            # ocupados en una empresa de otra comunidad
 LOCAL_HIRING = 0.9                  # prob. de que una vacante se cubra con un parado local
@@ -97,7 +102,28 @@ LANDLORD_SHARE = 0.06               # adultos con viviendas en alquiler
 BASE_RENT = 750.0                   # €/mes, antes del multiplicador regional
 MEDIAN_GROSS_ANNUAL_SALARY = 25_000.0   # a tiempo completo; se prorratea por jornada
 MEDIAN_INITIAL_BALANCE = 6_000.0
-PERSONS_PER_FIRM = 20
+# Empresas por tamaño (Cifras PYME, Ministerio de Industria, mayo de 2026; datos de la
+# Seguridad Social). (clave, etiqueta, nº de empresas, empleo, trabajadores mín., máx.).
+# El empleo incluye al autónomo como un trabajador más de su empresa.
+FIRM_CLASSES = [
+    ("autonomo", "Autónomo sin asalariados", 1_614_181, 1_614_181, 1, 1),
+    ("micro", "Microempresa (1–9 asalariados)", 1_143_130, 3_510_065, 2, 10),
+    ("pequena", "Pequeña (10–49)", 181_605, 3_615_966, 10, 49),
+    ("mediana", "Mediana (50–249)", 30_288, 3_055_470, 50, 249),
+    ("grande", "Grande (250 o más)", 6_456, 7_667_451, 250, 100_000),
+]
+OWNER_MIN_SMI = 0.5          # el autónomo cierra si gana menos de ½ SMI…
+OWNER_GIVE_UP_MONTHS = 9     # …durante 9 meses seguidos
+NATIONAL_SALES_FROM = 50     # las empresas con 50+ empleados venden en toda España
+MIN_LARGE_FIRMS = 2          # a escala real serían 0,6: se usan 2 para no depender de una sola
+# Sector más probable según el tamaño (los autónomos y micro, en comercio, hostelería y servicios)
+SECTOR_BY_CLASS = {
+    "autonomo": {"comercio": .25, "servicios": .35, "construccion": .15, "hosteleria": .12,
+                 "transporte": .08, "alimentacion": .03, "industria": .02},
+    "micro": {"comercio": .25, "hosteleria": .20, "servicios": .30, "construccion": .12,
+              "alimentacion": .06, "industria": .04, "transporte": .03},
+    "grande": {"industria": .30, "comercio": .30, "servicios": .25, "transporte": .15},
+}
 
 INTERESTS = [
     "fútbol", "música", "viajes", "cocina", "tecnología", "política", "cine",

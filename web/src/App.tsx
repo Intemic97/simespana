@@ -2,7 +2,7 @@ import { FlaskConical, Info, Map as MapIcon, Minus, Moon, Plus, Scan, Search, Sl
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Fiscal, type GNode, type GraphData, type Metrics, type RunInfo } from './api'
 import { makeScale, type ColorMode, type Theme } from './colors'
-import { SECTOR, SITUACION, eurShort, int, label } from './format'
+import { CLASE_EMPRESA, SECTOR, SITUACION, eurShort, int, label } from './format'
 import GraphView, { zoom, type SizeMode } from './GraphView'
 import Legend from './Legend'
 import Timeline from './Timeline'
@@ -264,7 +264,7 @@ export default function App() {
               {hovered.tipo === 'persona' ? (
                 <span className="muted">{hovered.edad} años · {hovered.region}<br />{label(SITUACION, hovered.situacion)} · {eurShort(hovered.saldo ?? 0)}{(hovered.seguidores ?? 0) > 0 && <><br />{int(hovered.seguidores!)} seguidores</>}</span>
               ) : hovered.tipo === 'empresa' ? (
-                <span className="muted">{label(SECTOR, hovered.sector)} · {hovered.region}<br />{int(hovered.empleados ?? 0)} empleados</span>
+                <span className="muted">{label(CLASE_EMPRESA, hovered.clase)} · {label(SECTOR, hovered.sector)}<br />{hovered.nacional ? 'Nacional' : hovered.region} · {int(hovered.empleados ?? 0)} {hovered.empleados === 1 ? 'trabajador' : 'trabajadores'}</span>
               ) : (
                 <span className="muted">Empleador público<br />{int(hovered.empleados ?? 0)} empleados</span>
               )}
@@ -272,7 +272,7 @@ export default function App() {
           )}
         </div>
 
-        <aside className={`panel ${tab === 'escenarios' ? 'wide' : ''}`}>
+        <aside className="panel">
           <nav className="tabs">
             <button className={tab === 'detalle' ? 'on' : ''} onClick={() => setTab('detalle')}><Info size={14} />Detalle</button>
             <button className={tab === 'vista' ? 'on' : ''} onClick={() => setTab('vista')}><SlidersHorizontal size={14} />Vista</button>

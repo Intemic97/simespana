@@ -116,8 +116,7 @@ alquiler (inquilino–casero), propiedad de empresa y red social (sigue a). La
 dirección inquilino → casero se deduce de las transacciones `alquiler`, porque `add_relation`
 guarda las parejas ordenadas por id. Se usa sigma **3** a propósito: la 4 cambió la API.
 
-Rendimiento de referencia: 2.000 personas × 48 meses ≈ 8 s y unos 75 MB de SQLite. Con
-`--semillas 10` en paralelo: ≈ 22 s por escenario y ≈ 800 MB.
+Rendimiento de referencia: 4.050 personas × 48 meses ≈ 14 s y unos 150 MB de SQLite.
 
 `comparar` agrupa las `.db` por nombre de escenario (meta `escenario`); el primer escenario es la
 referencia. La tabla usa la media de los últimos 12 meses de cada semilla, con IC 95 % (t de
@@ -126,11 +125,18 @@ usar las mismas semillas en todos los escenarios.
 
 ## Estado actual de la calibración
 
-Escenario base, media de los últimos 12 meses y de 8 semillas: paro ≈ 9 % (± 3 entre semillas),
-déficit ≈ 2,3 % del PIB, deuda ≈ 106 %, Gini de riqueza ≈ 0,57. El PIB sale bajo (~790 mm €) porque
-solo incluye consumo de los hogares y gasto público. Los parámetros más sensibles para el paro son
-`MEDIAN_GROSS_ANNUAL_SALARY` (25.000 € a tiempo completo, prorrateado por jornada) y los umbrales de
-contratación y despido en `Economy.firms_step` (1,25 y 0,95).
+Escala 1:10.000 (`C.SCALE`): 4.050 agentes adultos ≈ 40,5 millones de adultos (el modelo no simula
+menores). Empresas con la estructura real de Cifras PYME (mayo de 2026): ~150 autónomos, ~115
+micro, ~18 pequeñas, 3 medianas y 2 grandes nacionales (a escala serían 0,6; se usan 2 para
+respetar su ≈ 39 % del empleo sin depender de una sola). En autónomos y micro el dueño trabaja en
+la empresa y cobra el 80 % del margen; cierra si gana < ½ SMI durante 9 meses y un parado de la
+comunidad emprende en su lugar. Los sectores de las empresas cuadran con la demanda (consumo +
+compras públicas); las de 50+ empleados venden en toda España; cada persona tiene su tienda
+habitual por sector (cambia un 5 % al mes); la demanda se reparte en proporción a los empleados.
+
+Base (semillas 42–43, últimos 12 meses): paro ≈ 11,5–13 % (real ≈ 10,5 %), déficit ≈ 2 % del PIB,
+deuda ≈ 108 %, rotación de empresas ≈ 22–26 % anual (real ≈ 10 %; los autónomos rotan más).
+Una simulación de 48 meses tarda ≈ 14 s y ocupa ≈ 150 MB.
 
 Empleo regional: el paro inicial de cada comunidad sigue la EPA (`REGION_UNEMPLOYMENT`); las
 empresas se reparten por cuotas según los ocupados; el 70 % del consumo es local

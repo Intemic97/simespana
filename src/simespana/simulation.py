@@ -19,10 +19,10 @@ from .social import SocialNetwork
 
 # Cambia cuando cambia el modelo: las ejecuciones guardadas con otra versión se marcan como
 # desactualizadas en la pestaña Escenarios (no son comparables con las nuevas).
-MODEL_VERSION = "2026.12-creencias-2"
+MODEL_VERSION = "2026.12-escala-10000"
 
 
-def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
+def run(scenario: policy.Scenario, n_persons: int = C.DEFAULT_PERSONS, months: int = 48,
         seed: int = 42, db_path: str | Path | None = None, verbose: bool = True) -> Economy:
     params = C.Params()
     ledger = Ledger(db_path)
@@ -41,8 +41,8 @@ def run(scenario: policy.Scenario, n_persons: int = 2000, months: int = 48,
     db.executemany("INSERT INTO persons VALUES (?,?,?,?,?,?,?,?,?)", [
         (p.id, round(p.age, 2), p.sex, p.region, p.education, p.hours_week, p.shift,
          json.dumps(p.interests, ensure_ascii=False), p.tenure) for p in persons])
-    db.executemany("INSERT INTO firms VALUES (?,?,?,?,?)",
-                   [(f.id, f.sector, f.region, f.owner, 0) for f in firms])
+    db.executemany("INSERT INTO firms VALUES (?,?,?,?,?,?,?)",
+                   [(f.id, f.sector, f.region, f.owner, 0, int(f.owner_works), int(f.national)) for f in firms])
     db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
                    [(a, b, k, 0) for a, b, k in relations])
     db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
@@ -106,7 +106,7 @@ def _run_one(args: tuple) -> tuple[int, str, float]:
 
 
 def run_many(scenario: policy.Scenario, seeds: list[int], out: str | Path,
-             n_persons: int = 2000, months: int = 48, workers: int | None = None,
+             n_persons: int = C.DEFAULT_PERSONS, months: int = 48, workers: int | None = None,
              verbose: bool = True) -> list[Path]:
     """Ejecuta el mismo escenario con varias semillas en paralelo (un .db por semilla).
 
