@@ -1,0 +1,93 @@
+{
+  "nombre": "Privatización de las pensiones",
+  "descripcion": "",
+  "acciones": [
+    {
+      "mes": 1,
+      "tipo": "sociedades",
+      "nuevo": 0.11
+    },
+    {
+      "mes": 12,
+      "tipo": "cotizacion_empresa",
+      "nuevo": 0.37
+    },
+    {
+      "mes": 12,
+      "tipo": "iva",
+      "sector": "*",
+      "delta_puntos": 3
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "sanidad",
+      "cambio_pct": 15
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "educacion",
+      "cambio_pct": -35
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "defensa",
+      "cambio_pct": 12
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "interior",
+      "cambio_pct": 17
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "infraestructuras",
+      "cambio_pct": 16
+    },
+    {
+      "mes": 12,
+      "tipo": "presupuesto_ministerio",
+      "ministerio": "otros",
+      "cambio_pct": 18
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "nuevo_mensual": 1010
+    },
+    {
+      "mes": 12,
+      "tipo": "smi",
+      "cambio_pct": 30
+    },
+    {
+      "mes": 12,
+      "tipo": "pensiones_revalorizacion",
+      "pct": 2.4
+    },
+    {
+      "mes": 12,
+      "tipo": "salarios_publicos",
+      "pct": 4.3
+    },
+    {
+      "mes": 12,
+      "tipo": "imv",
+      "nuevo": 0
+    },
+    {
+      "mes": 12,
+      "tipo": "edad_jubilacion",
+      "nueva": 60
+    },
+    {
+      "mes": 12,
+      "tipo": "tope_alquiler",
+      "maximo_mensual": 2225
+    }
+  ]
+}
