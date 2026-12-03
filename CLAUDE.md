@@ -49,7 +49,7 @@ piezas de MiroFish: los prompts de personas, OASIS para la red social y la visua
 ```
 src/simespana/
   config.py      calibración aproximada de España + Params (parámetros de política)
-  model.py       Person, Firm, Government (dataclasses)
+  model.py       Person, Firm, Dwelling (vivienda en alquiler), Government (dataclasses)
   population.py  población sintética inicial (generate) y nuevas cohortes (new_adult)
   economy.py     motor mensual: demografía, nóminas, prestaciones, alquileres, consumo,
                  compras públicas, empresas (IVA, Sociedades, dividendos, contratación,
@@ -65,8 +65,15 @@ src/simespana/
                  gobierno y confianza. Ancla según el perfil (factor izquierda–derecha común a los
                  dos ejes, edad, estudios, riqueza, situación, región, intereses) y dinámica mensual
                  Friedkin-Johnsen con confianza acotada y rebote, más shocks económicos (despido,
-                 contratación, desahucio, IRPF, paro nacional). Rodaje de 36 meses antes del mes 0
+                 contratación, desahucio, paro nacional). La satisfacción responde al cambio de la
+                 renta neta real regular (`Person.regular_income_month`: nómina, pensión,
+                 prestación o IMV, sin alquileres ni dividendos), con aversión a la pérdida; el eje
+                 económico, solo a cambios de la escala de IRPF (no a cambiar de tramo). Rodaje de 36 meses antes del mes 0
                  para que la base sea estable. RNG propio: no altera la economía. Tabla belief_month.
+                 Difusión por redes (acción `difusion_redes`): los emisores se fijan en un punto del
+                 plano y pesan CAMPAIGN_WEIGHT × intensidad para sus seguidores; se propaga con las
+                 mismas reglas (atrae cerca, rechazo lejos). Los emisores se eligen en la semilla 42;
+                 en otras semillas se usa el mismo puesto del ranking de seguidores (`rangos`).
   social.py      red social genérica (seguidores, dirigida): uso según edad, afinidad por intereses,
                  edad y región, popularidad de cola larga; RNG propio → no altera la economía
                  (test_social_network_does_not_change_economy). En `relations`: kind `sigue_a`,
@@ -116,7 +123,7 @@ alquiler (inquilino–casero), propiedad de empresa y red social (sigue a). La
 dirección inquilino → casero se deduce de las transacciones `alquiler`, porque `add_relation`
 guarda las parejas ordenadas por id. Se usa sigma **3** a propósito: la 4 cambió la API.
 
-Rendimiento de referencia: 4.050 personas × 48 meses ≈ 14 s y unos 150 MB de SQLite.
+Rendimiento de referencia: 4.050 personas × 48 meses ≈ 16 s y unos 175 MB de SQLite.
 
 `comparar` agrupa las `.db` por nombre de escenario (meta `escenario`); el primer escenario es la
 referencia. La tabla usa la media de los últimos 12 meses de cada semilla, con IC 95 % (t de
@@ -152,15 +159,25 @@ satisfacción con el gobierno baja con el tiempo (desgaste: los despidos pesan m
 contrataciones). `MODEL_VERSION` (simulation.py) marca como desactualizadas las ejecuciones de
 versiones anteriores: súbela al cambiar el modelo.
 
-Vivienda: quien no tiene saldo para el alquiler no paga y acumula deuda; tras `eviction_months`
-(12 por defecto) es desahuciado (vuelve con la familia) y el piso se vuelve a alquilar a alguien
-solvente de la comunidad. Nivel absoluto de desahucios inflado (~5× el real): hay demasiados
-inquilinos crónicamente sin ingresos. Usar para comparar escenarios, no como cifra.
+Vivienda: cada piso en alquiler es un `Dwelling` (comunidad, propietario, calidad, gastos fijos,
+contrato). Propietarios: pequeños (personas, ~92 %) y grandes tenedores (empresas del sector
+`inmobiliaria`, `Firm.housing`, ~8 %, concentrados en Madrid y Cataluña; ni venden bienes ni
+contratan). Los gastos fijos (IBI, comunidad, mantenimiento; 20 % / 15 % del alquiler de mercado)
+se pagan también con el piso libre, a empresas de construcción o servicios de la comunidad. Al
+quedar libre o vencer el contrato (LAU: 5 años persona, 7 empresa), el propietario compara alquilar
+(con tope, menos gastos y riesgo de impago) con la alternativa (`ALT_RETURN`: vender, temporada,
+turístico) y puede retirar el piso; vuelve si compensa. Sin tope no se retira ninguno. Quien no
+paga acumula deuda y es desahuciado tras `eviction_months` (el pequeño propietario espera 3 meses
+más). Contratos en la tabla `tenancies` (el grafo los usa para las aristas de alquiler, también
+inquilino → empresa). Coeficientes de `config.py` sin calibrar: comparar escenarios, no cifras.
+Referencia (3 semillas, últimos 12 meses): tope de 900 € → ≈ 6 % de los pisos retirados y −4 %
+alquilados; tope de 900 € solo a grandes tenedores → ≈ ¼ de sus pisos retirados.
 
 ## Limitaciones conocidas
 
-Sin inversión, sector exterior, banca, hipotecas ni crédito. El tope de alquiler no tiene respuesta
-de la oferta (los caseros no retiran pisos del mercado). Precios exógenos (el IPC es un
+Sin inversión, sector exterior, banca, hipotecas ni crédito (por eso un tope no arruina a nadie
+con hipoteca, y la «venta» de un piso retirado no se modela: sale del mercado). El precio de
+mercado del alquiler es exógeno (IPC), no depende de la tensión entre oferta y demanda. Precios exógenos (el IPC es un
 parámetro). Sin hogares ni hijos. Las CCAA solo afectan al alquiler y a la búsqueda de empleo.
 Con una sola semilla las diferencias pequeñas pueden ser ruido: usa `--semillas` (≥ 10) y mira
 el asterisco de significación del informe.
@@ -175,7 +192,10 @@ el asterisco de significación del informe.
      economía personal y del país; mapa coloreado por ideología, plano ideológico en la ficha y
      en el resumen; indicadores de opinión en la comparación de escenarios.
    - ⏳ Entrega 2: contenidos y campañas en la red social (cascadas, amplificación del algoritmo,
-     influencers) y cámaras de eco (dejar de seguir / seguir por afinidad).
+     influencers) y cámaras de eco (dejar de seguir / seguir por afinidad). ✅ Campañas de difusión
+     por redes en los escenarios (emisores + posición + mes + duración + intensidad). Pendiente:
+     medios de comunicación (TV, prensa), algoritmo, persuasión persistente (hoy el efecto se
+     disipa al acabar la campaña porque el ancla no se mueve).
    - ⏳ Entrega 3: intención de voto por partido y calibración con microdatos del CIS.
 5. ⏳ Fase 4: red social. ✅ Ya existe el grafo de seguidores (social.py). Falta: publicaciones y
    vídeos, difusión, cámaras de eco. Modelos clásicos de opinión (DeGroot, *bounded confidence*) para toda la población y un
@@ -194,7 +214,9 @@ el asterisco de significación del informe.
      dimensionar por seguidores; el vecindario solo muestra aristas entre niveles consecutivos.
    - ⏳ Pendiente: filtros por región, mapa coropleta por CCAA.
    - ✅ Hito 3a: pestaña Escenarios: lista, editor por palancas (impuestos, gasto por ministerio,
-     SMI, pensiones, IMV, jubilación, tope de alquiler, tiempo de desocupación, IPC) con mes de
+     SMI, pensiones y prestaciones —recorte inmediato, revalorización, tasa de sustitución,
+     mínima y máxima, cuantía, tope y duración del paro y del subsidio, IMV—, jubilación, tope de
+     alquiler, tiempo de desocupación, IPC) con mes de
      entrada en vigor, simulación con N semillas (y la base si falta) y comparación de agregados.
    - ⏳ Hito 3b: comparación persona a persona (mapa de ganadores y perdedores, ficha comparada).
    - ⏳ Hito 4 (con la fase 3): colorear por ideología y ver la evolución de las creencias.

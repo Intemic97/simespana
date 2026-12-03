@@ -1,7 +1,9 @@
-import { ArrowLeft, ChevronDown, Copy, Map as MapIcon, Play, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { api, scenariosApi, type RunInfo, type Action, type Comparison, type Job, type KpiDef, type Lever, type Scenario } from '../api'
-import { bytes, dec, eur, int, mm, pct } from '../format'
+import { ArrowLeft, ChevronDown, Copy, Map as MapIcon, Megaphone, Play, Plus, RotateCcw, Save, Search, Trash2, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, scenariosApi, type RunInfo, type Action, type Comparison, type Job, type KpiDef, type Lever, type Scenario, type SocialAccount } from '../api'
+import type { Theme } from '../colors'
+import IdeologyPlane from '../IdeologyPlane'
+import { bytes, cisScale, cultLabel, dec, econLabel, eur, ideologyLabel, int, mm, pct } from '../format'
 import { Loading, Section } from '../ui'
 
 type View = { kind: 'lista' } | { kind: 'editar'; scenario: Scenario | null } | { kind: 'comparar'; id: string }
@@ -64,7 +66,20 @@ function setLever(lv: Lever, acts: Action[], value: number | null, mes: number):
   return [...rest, { mes: prev?.mes ?? mes, tipo: lv.tipo, ...(lv.extra ?? {}), [lv.campo]: v } as Action]
 }
 
+const DIFUSION = 'difusion_redes'
+
+/** Mensaje de una campaña en palabras: «Centro-derecha · liberal, conservador». */
+const ideologyText = (e: number, c: number) => `${ideologyLabel(cisScale(e, c))} · ${econLabel(e)}, ${cultLabel(c)}`
+
+function describeDiffusion(a: Action): string {
+  const names = (a.nombres as string[] | undefined) ?? (a.personas as number[]).map(i => `persona ${i}`)
+  const who = names.length === 1 ? names[0] : `${names[0]} y ${names.length - 1} más`
+  const dur = a.duracion_meses ? ` durante ${a.duracion_meses} meses` : ''
+  return `Difusión por redes: ${who} → ${ideologyText(Number(a.econ), Number(a.cult))}${dur}`
+}
+
 function describe(a: Action, levers: Lever[]): string {
+  if (a.tipo === DIFUSION) return describeDiffusion(a)
   const lv = levers.find(l => matches(l, a))
   if (!lv) return describeRaw(a)
   const { value } = leverValue(lv, [a])
@@ -75,7 +90,7 @@ function describe(a: Action, levers: Lever[]): string {
 }
 
 // ================================================================== panel
-export default function Scenarios({ onOpenRun, onRunsChanged, currentRun }: { onOpenRun: (run: string) => void; onRunsChanged: () => void; currentRun: string }) {
+export default function Scenarios({ onOpenRun, onRunsChanged, currentRun, theme }: { onOpenRun: (run: string) => void; onRunsChanged: () => void; currentRun: string; theme: Theme }) {
   // ?comparar=<id> o ?editar=<id> abren directamente esa vista
   const [view, setView] = useState<View>(() => {
     const q = new URLSearchParams(location.search)
@@ -93,6 +108,16 @@ export default function Scenarios({ onOpenRun, onRunsChanged, currentRun }: { on
       if (s) setView({ kind: 'editar', scenario: s })
     }
   }, [editId, list])
+
+  // último escenario guardado: va el primero de la lista y se hace scroll hasta él
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const pendingScroll = useRef(false)
+  const focusRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!pendingScroll.current || view.kind !== 'lista' || !focusRef.current) return
+    pendingScroll.current = false
+    focusRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [list, view, focusId])
 
   const refresh = useCallback(() => {
     scenariosApi.list().then(setList).catch(e => setError(String(e.message ?? e)))
@@ -128,8 +153,11 @@ export default function Scenarios({ onOpenRun, onRunsChanged, currentRun }: { on
   if (!list) return <Loading />
 
   if (view.kind === 'editar') {
-    return <Editor initial={view.scenario} levers={levers} onBack={() => { setView({ kind: 'lista' }); refresh() }}
-      onSaved={(s, seeds) => { refresh(); if (seeds) simulate(s.id, seeds); setView({ kind: 'lista' }) }} />
+    return <Editor initial={view.scenario} levers={levers} theme={theme} onBack={() => { setView({ kind: 'lista' }); refresh() }}
+      onSaved={(s, seeds) => {
+        setFocusId(s.id); pendingScroll.current = true
+        refresh(); if (seeds) simulate(s.id, seeds); setView({ kind: 'lista' })
+      }} />
   }
   if (view.kind === 'comparar') {
     return <Compare id={view.id} scenarios={list} onBack={() => setView({ kind: 'lista' })} onOpenRun={onOpenRun} />
@@ -150,12 +178,13 @@ export default function Scenarios({ onOpenRun, onRunsChanged, currentRun }: { on
       <button className="btn primary" onClick={() => setView({ kind: 'editar', scenario: null })}><Plus size={14} /> Nuevo escenario</button>
       {error && <div className="notice error-text">{error}</div>}
       <div className="scen-list">
-        {list.map(s => {
+        {[...list.filter(s => s.id === focusId), ...list.filter(s => s.id !== focusId)].map(s => {
           const sims = s.simulaciones!
           const job = jobFor(s.id)
           const running = job && job.estado !== 'error'
+          const fresh = s.id === focusId
           return (
-            <div key={s.id} className="scen-card">
+            <div key={s.id} ref={fresh ? focusRef : undefined} className={`scen-card ${fresh ? 'fresh' : ''}`}>
               <div className="scen-head">
                 <b className="grow">{s.nombre}</b>
                 {sims.semillas.length > 0 && <span className="chip small">{sims.semillas.length} semillas</span>}
@@ -274,8 +303,8 @@ function SimulateButton({ disabled, onRun }: { disabled: boolean; onRun: (n: num
 }
 
 // ================================================================== editor
-function Editor({ initial, levers, onBack, onSaved }: {
-  initial: Scenario | null; levers: Lever[]; onBack: () => void; onSaved: (s: Scenario, seeds?: number) => void
+function Editor({ initial, levers, theme, onBack, onSaved }: {
+  initial: Scenario | null; levers: Lever[]; theme: Theme; onBack: () => void; onSaved: (s: Scenario, seeds?: number) => void
 }) {
   const [nombre, setNombre] = useState(initial?.nombre ?? '')
   const [descripcion, setDescripcion] = useState(initial?.descripcion ?? '')
@@ -291,11 +320,14 @@ function Editor({ initial, levers, onBack, onSaved }: {
     for (const lv of levers) g.set(lv.grupo, [...(g.get(lv.grupo) ?? []), lv])
     return [...g.entries()]
   }, [levers])
-  const unmatched = acts.filter(a => !levers.some(lv => matches(lv, a)))
+  const unmatched = acts.filter(a => a.tipo !== DIFUSION && !levers.some(lv => matches(lv, a)))
   const sorted = [...acts].sort((a, b) => a.mes - b.mes)
 
   const save = async (andRun: boolean) => {
     if (!nombre.trim()) { setError('Ponle un nombre al escenario.'); return }
+    if (acts.some(a => a.tipo === DIFUSION && !(a.personas as number[]).length)) {
+      setError('Cada campaña de difusión por redes necesita al menos una persona emisora.'); return
+    }
     setSaving(true); setError(null)
     try {
       const s = await scenariosApi.save({ id: initial?.id || undefined, nombre, descripcion, acciones: acts })
@@ -353,6 +385,9 @@ function Editor({ initial, levers, onBack, onSaved }: {
         )
       })}
 
+      <Diffusion acts={acts} setActs={setActs} mes={mes} theme={theme}
+        open={open.has(DIFUSION)} toggle={() => setOpen(o => { const n = new Set(o); if (n.has(DIFUSION)) n.delete(DIFUSION); else n.add(DIFUSION); return n })} />
+
       <Section title="Calendario de cambios" aside={<span className="count">{acts.length}</span>}>
         {sorted.length === 0 && <div className="muted">Mueve alguna palanca para programar un cambio.</div>}
         <ul className="scen-actions">
@@ -372,6 +407,143 @@ function Editor({ initial, levers, onBack, onSaved }: {
           <select value={seeds} onChange={e => setSeeds(Number(e.target.value))}>{SEEDS.map(s => <option key={s} value={s}>{s} {s === 1 ? 'semilla' : 'semillas'}</option>)}</select>
         </span>
       </div>
+    </div>
+  )
+}
+
+// ================================================================== difusión por redes
+/** Posiciones de referencia en el plano (aproximadas) para no tener que afinar el clic. */
+const PRESETS: { label: string; econ: number; cult: number }[] = [
+  { label: 'Comunismo', econ: -0.9, cult: -0.35 },
+  { label: 'Socialdemocracia', econ: -0.45, cult: -0.35 },
+  { label: 'Centro', econ: 0, cult: 0 },
+  { label: 'Liberalismo', econ: 0.65, cult: -0.25 },
+  { label: 'Conservadurismo', econ: 0.4, cult: 0.5 },
+  { label: 'Ultraderecha', econ: 0.25, cult: 0.9 },
+]
+
+function Diffusion({ acts, setActs, mes, theme, open, toggle }: {
+  acts: Action[]; setActs: (f: (a: Action[]) => Action[]) => void; mes: number; theme: Theme; open: boolean; toggle: () => void
+}) {
+  const camps = acts.filter(a => a.tipo === DIFUSION)
+  const update = (a: Action, patch: Partial<Action>) => setActs(xs => xs.map(x => x === a ? { ...x, ...patch } as Action : x))
+  const add = () => setActs(xs => [...xs, { mes, tipo: DIFUSION, personas: [], rangos: [], nombres: [], seguidores: [],
+    semilla_ref: 42, econ: -0.45, cult: -0.35, intensidad: 1, duracion_meses: null } as Action])
+  return (
+    <section className="lever-group">
+      <button className="lever-group-head" onClick={toggle}>
+        <ChevronDown size={14} className={open ? '' : 'rot'} /><span className="grow">Difusión por redes</span>
+        {camps.length > 0 && <span className="chip small">{camps.length} {camps.length === 1 ? 'campaña' : 'campañas'}</span>}
+      </button>
+      {open && <>
+        <div className="lever tiny muted">
+          Unas cuentas difunden una posición ideológica a sus seguidores. Mientras dura la campaña, el emisor se queda en
+          ese punto y pesa más en quien le sigue; desde ahí la idea se contagia por familia, amistades y compañeros.
+          Atrae a quien está cerca, se ignora a media distancia y genera rechazo en quien está lejos (polarización).
+          No toca la economía.
+        </div>
+        {camps.map((a, k) => <Campaign key={k} n={k + 1} a={a} theme={theme} update={p => update(a, p)}
+          remove={() => setActs(xs => xs.filter(x => x !== a))} />)}
+        <div className="lever"><button className="btn small" onClick={add}><Megaphone size={13} /> Añadir campaña</button></div>
+      </>}
+    </section>
+  )
+}
+
+function Campaign({ n, a, theme, update, remove }: {
+  n: number; a: Action; theme: Theme; update: (p: Partial<Action>) => void; remove: () => void
+}) {
+  const ids = a.personas as number[], names = (a.nombres as string[]) ?? [], fol = (a.seguidores as number[]) ?? [], ranks = (a.rangos as number[]) ?? []
+  const econ = Number(a.econ), cult = Number(a.cult)
+  const addAccount = (c: SocialAccount) => {
+    if (ids.includes(c.id)) return
+    update({ personas: [...ids, c.id], rangos: [...ranks, c.rango], nombres: [...names, c.nombre], seguidores: [...fol, c.seguidores] })
+  }
+  const removeAt = (i: number) => {
+    const drop = <T,>(xs: T[]) => xs.filter((_, j) => j !== i)
+    update({ personas: drop(ids), rangos: drop(ranks), nombres: drop(names), seguidores: drop(fol) })
+  }
+  const reach = fol.reduce((s, x) => s + x, 0)
+  return (
+    <div className="camp">
+      <div className="camp-head">
+        <b className="grow">Campaña {n}</b>
+        <button className="icon" title="Quitar campaña" onClick={remove}><Trash2 size={13} /></button>
+      </div>
+      <div className="camp-grid">
+        <div className="camp-field">
+          Emisores
+          {ids.length > 0 && <div className="emitters">
+            {ids.map((id, i) => (
+              <span key={id} className="emitter">{names[i] ?? `persona ${id}`} <span className="muted">· {int(fol[i] ?? 0)} seg.</span>
+                <button className="icon" title="Quitar" onClick={() => removeAt(i)}><X size={12} /></button></span>
+            ))}
+          </div>}
+          <AccountSearch exclude={ids} onPick={addAccount} />
+          {ids.length > 0 && <span className="tiny muted">Alcance directo: {int(reach)} seguidores (puede haber solapamiento).</span>}
+          <div className="camp-row" style={{ marginTop: 6 }}>
+            <span>desde el mes</span>
+            <input type="number" className="num tiny-num" min={0} max={47} value={a.mes}
+              onChange={e => update({ mes: Math.max(0, Math.min(47, Number(e.target.value))) })} />
+            <span>durante</span>
+            <input type="number" className="num tiny-num" min={1} max={48} value={(a.duracion_meses as number | null) ?? ''} placeholder="∞"
+              onChange={e => update({ duracion_meses: e.target.value === '' ? null : Math.max(1, Number(e.target.value)) })} />
+            <span>meses</span>
+          </div>
+          <div className="lever-input">
+            <span className="muted" style={{ fontSize: 12 }}>Intensidad</span>
+            <input type="range" min={0.5} max={10} step={0.5} value={Number(a.intensidad ?? 1)} onChange={e => update({ intensidad: Number(e.target.value) })} />
+            <span className="unit mono">×{String(a.intensidad ?? 1).replace('.', ',')}</span>
+          </div>
+          <span className="tiny muted">×1 = cuenta que publica a menudo: pesa como un familiar para quien la sigue (una cuenta normal, ×0,25).
+            Vacío en «durante» = hasta el final de la legislatura.</span>
+        </div>
+        <div className="camp-field">
+          Mensaje: <b style={{ color: 'var(--text)' }}>{ideologyText(econ, cult)}</b>
+          <IdeologyPlane theme={theme} size={240} target={[econ, cult]} onPick={(e, c) => update({ econ: e, cult: c })} />
+          <div className="presets">
+            {PRESETS.map(p => <button key={p.label} onClick={() => update({ econ: p.econ, cult: p.cult })}>{p.label}</button>)}
+          </div>
+          <span className="tiny muted">Haz clic en el plano para elegir la posición que se difunde.</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AccountSearch({ exclude, onPick }: { exclude: number[]; onPick: (c: SocialAccount) => void }) {
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState<SocialAccount[]>([])
+  const [show, setShow] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!show) return
+    let live = true
+    const t = setTimeout(() => { scenariosApi.accounts(q).then(r => live && setRes(r.cuentas)).catch(() => {}) }, 180)
+    return () => { live = false; clearTimeout(t) }
+  }, [q, show])
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setShow(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [])
+  const list = res.filter(r => !exclude.includes(r.id))
+  return (
+    <div className="acc-search" ref={box}>
+      <input value={q} onChange={e => { setQ(e.target.value); setShow(true) }} onFocus={() => setShow(true)}
+        onKeyDown={e => { if (e.key === 'Escape') setShow(false); if (e.key === 'Enter' && list[0]) { onPick(list[0]); setQ('') } }}
+        placeholder="Buscar por nombre (vacío = los más seguidos)" />
+      {show && list.length > 0 && (
+        <ul className="acc-results">
+          {!q && <li className="tiny muted" style={{ padding: '4px 8px' }}><Search size={11} /> Cuentas con más seguidores</li>}
+          {list.map(c => (
+            <li key={c.id}><button onClick={() => { onPick(c); setQ(''); setShow(false) }}>
+              <span className="grow">{c.nombre} <span className="muted tiny">· {c.edad} años · {c.region}</span></span>
+              <span className="followers">{int(c.seguidores)}</span><span className="muted tiny">seg.</span>
+            </button></li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

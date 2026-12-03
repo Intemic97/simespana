@@ -1,8 +1,10 @@
 """Motor económico mensual (reglas deterministas + azar con semilla, sin LLM).
 
 Orden de cada mes:
-  1. políticas programadas      5. alquileres
-  2. actualizaciones anuales     6. consumo de los hogares
+  1. políticas programadas      5. alquileres: cobro, impagos y desahucios, gastos de los pisos,
+  2. actualizaciones anuales        vencimiento de contratos y decisión del propietario
+                                    (alquilar o retirar el piso), nuevos alquileres
+                                 6. consumo de los hogares
   3. envejecimiento/jubilación   7. compras públicas por ministerio
   4. nóminas, pensiones, paro    8. empresas: IVA, Sociedades, dividendos,
                                     contratación/despido, cierres y altas
@@ -16,7 +18,7 @@ import numpy as np
 from . import config as C
 from .ledger import Ledger
 from .model import (EMPLEADO, ESTUDIANTE, FALLECIDO, INACTIVO, JUBILADO, PARADO,
-                    Firm, Government, Person)
+                    Dwelling, Firm, Government, Person)
 from .population import compute_pension, new_adult, sample_salary
 
 SUBSISTENCE = 450.0          # gasto mínimo mensual (€ de partida)
@@ -54,7 +56,8 @@ def irpf_annual(gross_annual: float, params: C.Params, ss_rate: float = 0.0) -> 
 class Economy:
     def __init__(self, persons: list[Person], firms: list[Firm], gov: Government,
                  params: C.Params, ledger: Ledger, seed: int,
-                 relations: list[tuple[int, int, str]] | None = None, social=None):
+                 relations: list[tuple[int, int, str]] | None = None, social=None,
+                 dwellings: list[Dwelling] | None = None):
         self.persons, self.firms, self.gov = persons, firms, gov
         self.params, self.ledger = params, ledger
         self.rng = np.random.default_rng(seed + 1_000_003)
@@ -62,7 +65,12 @@ class Economy:
         self.price_index = 1.0
         self.month = 0
         self.initial_population = len(persons)
-        self.vacant: list[tuple[int, str, float]] = []    # (casero, comunidad, alquiler) libres
+        self.dwellings: list[Dwelling] = dwellings or []
+        # contratos de alquiler: [vivienda, inquilino, propietario, mes inicio, mes fin, motivo]
+        self.tenancies: list[list] = [[d.id, d.tenant, d.owner, 0, None, None]
+                                      for d in self.dwellings if d.tenant is not None]
+        self._open_tenancy = {row[0]: k for k, row in enumerate(self.tenancies)}
+        self.housing_month: dict[str, int] = {}          # contadores del mes (ver rents)
         self.evictions_month = 0
         # empresas por reponer: (sector, comunidad, el dueño trabaja en ella, nacional)
         self.pending_entries: list[tuple[str, str, bool, bool]] = []
@@ -171,8 +179,10 @@ class Economy:
         for p in self.persons:
             if p.status == JUBILADO:
                 p.pension = round(p.pension * (1 + pension_up), 2)
-            if p.tenure == "alquiler":
-                p.rent = self.capped_rent(p.rent * (1 + cpi))
+        for d in self.dwellings:
+            d.cost = round(d.cost * (1 + cpi), 2)
+            if d.state == "alquilada":
+                d.rent = self.capped_rent(d, d.rent * (1 + cpi))
         self.ledger.event(self.month, "actualizacion_anual", "GOV", None,
                           {"ipc": cpi, "pensiones": pension_up, "salarios_publicos": public_up})
 
@@ -194,21 +204,18 @@ class Economy:
             L.transfer(m, "herencia", p, heir, p.balance)
         elif p.balance < 0:
             L.transfer(m, "deuda_heredada", heir, p, -p.balance)
-        if p.tenure == "alquiler" and p.landlord is not None:
-            self.persons[p.landlord].tenants.remove(p.id)
-            self.vacant.append((p.landlord, p.region, p.rent))
-        for t in p.tenants:                         # los inquilinos pasan al heredero
-            self.persons[t].landlord = heir.id
-            heir.tenants.append(t)
-            self.add_relation(t, heir.id, "inquilino_de")
+        if p.home is not None:
+            self._end_tenancy(self.dwellings[p.home], "fallecimiento")
+        for i in p.properties:                      # los pisos (y sus inquilinos) pasan al heredero
+            self._change_owner(self.dwellings[i], heir)
         if p.firm_owned is not None:
             f = self.firms[p.firm_owned]
             f.owner = heir.id
             if heir.firm_owned is None:
                 heir.firm_owned = f.id
             L.event(m, "cambio_propietario", f.account, heir.account, {"motivo": "herencia"})
-        p.tenants, p.firm_owned, p.landlord = [], None, None
-        p.tenure, p.rent, p.pension = "ninguna", 0.0, 0.0
+        p.properties, p.firm_owned = [], None
+        p.tenure, p.pension = "ninguna", 0.0
         p.status = FALLECIDO
         L.event(m, "fallecimiento", p.account, heir.account, {"edad": round(p.age, 1)})
 
@@ -299,76 +306,204 @@ class Economy:
                 L.transfer(m, "ingreso_minimo_vital", gov, p, amount)
                 gov.add_spending("imv", amount)
                 p.income_month += amount
+            p.regular_income_month = p.income_month
 
-    def capped_rent(self, rent: float) -> float:
-        cap = self.params.rent_cap_monthly
+    # ------------------------------------------------------------------- vivienda
+    def owner_of(self, d: Dwelling):
+        return self.firms[int(d.owner[1:])] if d.big else self.persons[int(d.owner[1:])]
+
+    @staticmethod
+    def owner_kind(d: Dwelling) -> str:
+        return "empresa" if d.big else "persona"
+
+    def market_rent(self, d: Dwelling) -> float:
+        """Alquiler de mercado (sin tope) de esa vivienda este mes."""
+        return C.BASE_RENT * C.REGIONS[d.region][1] * d.quality * self.price_index
+
+    def rent_cap(self, d: Dwelling) -> float | None:
+        pr = self.params
+        caps = [c for c in (pr.rent_cap_monthly, pr.rent_cap_large_monthly if d.big else None)
+                if c is not None]
+        return min(caps) if caps else None
+
+    def capped_rent(self, d: Dwelling, rent: float) -> float:
+        cap = self.rent_cap(d)
         return round(min(rent, cap) if cap is not None else rent, 2)
 
-    def rents(self) -> None:
+    def eviction_limit(self, d: Dwelling) -> int:
+        """Meses de impago tras los que el propietario desahucia (el pequeño espera algo más)."""
+        return self.params.eviction_months + (0 if d.big else C.SMALL_OWNER_TOLERANCE)
+
+    def renting_pays(self, d: Dwelling) -> bool:
+        """¿Alquilar (con el tope vigente) rinde al menos lo que la alternativa (vender,
+        temporada, turístico…)? Neto = alquiler − gastos fijos − riesgo de impago."""
+        market = self.market_rent(d)
+        ask = self.capped_rent(d, market)
+        risk = C.DEFAULT_RISK * self.eviction_limit(d) / 12 * ask
+        return ask - d.cost - risk >= C.ALT_RETURN[self.owner_kind(d)] * market
+
+    def _count(self, key: str) -> None:
+        self.housing_month[key] = self.housing_month.get(key, 0) + 1
+
+    def _start_tenancy(self, d: Dwelling, p: Person, rent: float) -> None:
+        d.tenant, d.rent, d.state = p.id, rent, "alquilada"
+        d.contract_end = self.month + C.CONTRACT_YEARS[self.owner_kind(d)] * 12
+        p.tenure, p.home = "alquiler", d.id
+        self._open_tenancy[d.id] = len(self.tenancies)
+        self.tenancies.append([d.id, p.id, d.owner, self.month, None, None])
+        self.ledger.event(self.month, "nuevo_alquiler", p.account, d.owner,
+                          {"alquiler": rent, "vivienda": d.id, "gran_tenedor": d.big})
+        self._count("nuevos_alquileres")
+
+    def _close_record(self, d: Dwelling, reason: str) -> None:
+        k = self._open_tenancy.pop(d.id, None)
+        if k is not None:
+            self.tenancies[k][4:6] = [self.month, reason]
+
+    def _end_tenancy(self, d: Dwelling, reason: str) -> None:
+        """El inquilino deja la vivienda (vuelve con su familia); el piso queda libre."""
+        p = self.persons[d.tenant]
+        self._close_record(d, reason)
+        p.tenure, p.home = "cedida", None
+        p.rent_arrears, p.months_arrears = 0.0, 0
+        p.left_home_month, p.left_home_reason = self.month, reason
+        d.tenant, d.state = None, "libre"
+
+    def _change_owner(self, d: Dwelling, heir: Person) -> None:
+        d.owner = heir.account
+        heir.properties.append(d.id)
+        if d.tenant is not None:                     # el contrato sigue, con el nuevo propietario
+            self._close_record(d, "herencia")
+            self._open_tenancy[d.id] = len(self.tenancies)
+            self.tenancies.append([d.id, d.tenant, d.owner, self.month, None, None])
+
+    def _withdraw(self, d: Dwelling) -> None:
+        d.state = "retirada"
+        self.ledger.event(self.month, "piso_retirado", d.owner, None,
+                          {"vivienda": d.id, "comunidad": d.region, "alquiler_mercado": round(self.market_rent(d), 2),
+                           "tope": self.rent_cap(d)})
+        self._count("retirados")
+
+    def rents(self, tables=None) -> None:
         pr, m, L = self.params, self.month, self.ledger
+        self.housing_month = {}
         self.evictions_month = 0
-        for p in self.persons:
-            if p.tenure != "alquiler" or p.landlord is None:
+        collected: dict[str, float] = {}             # alquiler cobrado por propietario
+        costs: dict[str, float] = {}                 # gastos fijos pagados por propietario
+        for d in self.dwellings:
+            if d.state != "alquilada":
                 continue
-            ll = self.persons[p.landlord]
-            if p.balance >= p.rent:
-                ll.rental_income_month += L.transfer(m, "alquiler", p, ll, p.rent)
+            p, owner = self.persons[d.tenant], self.owner_of(d)
+            if p.balance >= d.rent:
+                collected[d.owner] = collected.get(d.owner, 0.0) + L.transfer(m, "alquiler", p, owner, d.rent)
                 p.months_arrears = 0
                 if p.rent_arrears > 0:          # devuelve la deuda si le sobra dinero
-                    back = L.transfer(m, "alquiler_atrasado", p, ll,
-                                      min(p.rent_arrears, max(0.0, p.balance - p.rent)))
+                    back = L.transfer(m, "alquiler_atrasado", p, owner,
+                                      min(p.rent_arrears, max(0.0, p.balance - d.rent)))
                     p.rent_arrears -= back
-                    ll.rental_income_month += back
+                    collected[d.owner] += back
             else:                                # impago: no se paga, se acumula deuda
-                p.rent_arrears += p.rent
+                p.rent_arrears += d.rent
                 p.months_arrears += 1
                 if p.months_arrears == 1:
-                    L.event(m, "impago_alquiler", p.account, ll.account, {"alquiler": p.rent})
-                if p.months_arrears > pr.eviction_months:
-                    self.evict(p, ll)
-        self.rerent()
-        for ll in self.persons:
-            if ll.rental_income_month <= 0:
-                continue
-            other = (ll.gross_salary if ll.status == EMPLEADO else ll.pension) * 12
-            taxable = ll.rental_income_month * 12 * (1 - RENT_TAX_REDUCTION)
-            tax = (irpf_annual(other + taxable, pr) - irpf_annual(other, pr)) / 12
-            L.transfer(m, "irpf_alquiler", ll, self.gov, tax)
-            self.gov.add_revenue("irpf", tax)
-            ll.income_month += ll.rental_income_month - tax
+                    L.event(m, "impago_alquiler", p.account, d.owner, {"alquiler": d.rent})
+                if p.months_arrears > self.eviction_limit(d):
+                    self.evict(d)
 
-    def evict(self, p: Person, ll: Person) -> None:
-        """Desahucio: el inquilino vuelve con su familia y el casero pierde la deuda."""
-        self.ledger.event(self.month, "desahucio", p.account, ll.account,
-                          {"deuda": round(p.rent_arrears, 2), "meses": p.months_arrears})
-        ll.tenants.remove(p.id)
-        self.vacant.append((ll.id, p.region, p.rent))
-        p.tenure, p.landlord, p.rent = "cedida", None, 0.0
-        p.rent_arrears, p.months_arrears = 0.0, 0
+        # gastos fijos (IBI, comunidad, seguro, mantenimiento): también con el piso vacío
+        tables = tables or self._sector_tables()
+        local = tables["__local__"]
+        for d in self.dwellings:
+            if d.state == "retirada" or d.cost <= 0:
+                continue
+            firms, w = (local.get(("construccion", d.region)) or local.get(("servicios", d.region))
+                        or local.get(d.region) or tables.get("servicios") or (None, None))
+            if not firms:
+                continue
+            f = firms[int(self.rng.choice(len(firms), p=w))]
+            amt = L.transfer(m, "gastos_vivienda", self.owner_of(d), f, d.cost, {"vivienda": d.id})
+            f.revenue_month += amt
+            costs[d.owner] = costs.get(d.owner, 0.0) + amt
+
+        self.contract_renewals()
+        self.rerent()
+
+        # rendimiento neto: IRPF para las personas; los grandes tenedores, en firms_step
+        for acc in set(collected) | set(costs):
+            inc, cost = collected.get(acc, 0.0), costs.get(acc, 0.0)
+            if acc.startswith("F"):
+                f = self.firms[int(acc[1:])]
+                f.revenue_month += inc
+                f.labor_cost_month += cost
+                continue
+            ll = self.persons[int(acc[1:])]
+            ll.rental_income_month = inc
+            other = (ll.gross_salary if ll.status == EMPLEADO else ll.pension) * 12
+            taxable = max(0.0, inc - cost) * 12 * (1 - RENT_TAX_REDUCTION)
+            tax = (irpf_annual(other + taxable, pr) - irpf_annual(other, pr)) / 12
+            tax = L.transfer(m, "irpf_alquiler", ll, self.gov, tax)
+            self.gov.add_revenue("irpf", tax)
+            ll.income_month += inc - cost - tax
+            ll.regular_income_month += inc - cost - tax
+
+    def evict(self, d: Dwelling) -> None:
+        """Desahucio: el inquilino vuelve con su familia y el propietario pierde la deuda."""
+        p = self.persons[d.tenant]
+        self.ledger.event(self.month, "desahucio", p.account, d.owner,
+                          {"deuda": round(p.rent_arrears, 2), "meses": p.months_arrears,
+                           "gran_tenedor": d.big})
+        self._end_tenancy(d, "desahucio")
         self.evictions_month += 1
 
+    def contract_renewals(self) -> None:
+        """Al vencer un contrato, el propietario renueva o, si alquilar ya no compensa, puede
+        no renovar y retirar el piso. Si duda y renueva, vuelve a decidir al año (prórroga)."""
+        for d in self.dwellings:
+            if d.state != "alquilada" or d.contract_end > self.month:
+                continue
+            kind = self.owner_kind(d)
+            if self.renting_pays(d):
+                d.contract_end = self.month + C.CONTRACT_YEARS[kind] * 12
+            elif self.rng.random() < C.WITHDRAW_PROB[kind]:
+                tenant = self.persons[d.tenant]
+                self.ledger.event(self.month, "fin_contrato", tenant.account, d.owner,
+                                  {"vivienda": d.id, "motivo": "el propietario retira el piso",
+                                   "gran_tenedor": d.big})
+                self._end_tenancy(d, "fin_contrato")
+                self._withdraw(d)
+                self._count("no_renovados")
+            else:
+                d.contract_end = self.month + 12
+
     def rerent(self) -> None:
-        """Los pisos libres se alquilan a alguien de la comunidad que pueda pagarlos."""
-        still = []
-        for ll_id, region, rent in self.vacant:
-            ll = self.persons[ll_id]
-            if not ll.alive or self.rng.random() > 0.3:
-                if ll.alive:
-                    still.append((ll_id, region, rent))
+        """Pisos libres: el propietario los retira si alquilar no compensa o busca inquilino
+        solvente en la comunidad. Los retirados vuelven al mercado si vuelve a compensar."""
+        pool_cache: dict[str, list[Person]] = {}
+        for d in self.dwellings:
+            kind = self.owner_kind(d)
+            if d.state == "retirada":
+                if self.renting_pays(d) and self.rng.random() < C.RETURN_PROB:
+                    d.state = "libre"
+                    self.ledger.event(self.month, "piso_vuelve_al_mercado", d.owner, None, {"vivienda": d.id})
+                    self._count("vuelven")
                 continue
-            rent = self.capped_rent(rent)
-            pool = [q for q in self.persons if q.alive and q.region == region and q.tenure == "cedida"
-                    and q.status == EMPLEADO and 22 <= q.age <= 55 and q.id != ll_id
-                    and q.income_month >= 2.5 * rent]
+            if d.state != "libre":
+                continue
+            if not self.renting_pays(d) and self.rng.random() < C.WITHDRAW_PROB[kind]:
+                self._withdraw(d)
+                continue
+            if self.rng.random() > C.RERENT_PROB:
+                continue
+            rent = self.capped_rent(d, self.market_rent(d))
+            if d.region not in pool_cache:
+                pool_cache[d.region] = [q for q in self.persons if q.alive and q.region == d.region
+                                        and q.tenure == "cedida" and q.status == EMPLEADO
+                                        and 22 <= q.age <= 55]
+            pool = [q for q in pool_cache[d.region] if q.tenure == "cedida" and q.income_month >= 2.5 * rent
+                    and q.account != d.owner]
             if not pool:
-                still.append((ll_id, region, rent))
                 continue
-            q = pool[int(self.rng.integers(len(pool)))]
-            q.tenure, q.landlord, q.rent = "alquiler", ll_id, rent
-            ll.tenants.append(q.id)
-            self.add_relation(q.id, ll_id, "inquilino_de")
-            self.ledger.event(self.month, "nuevo_alquiler", q.account, ll.account, {"alquiler": rent})
-        self.vacant = still
+            self._start_tenancy(d, pool[int(self.rng.integers(len(pool)))], rent)
 
     def _sector_tables(self):
         """Empresas vivas por sector (y por sector y comunidad), con peso por tamaño."""
@@ -403,7 +538,7 @@ class Economy:
         for p in self.persons:
             if not p.alive:
                 continue
-            disposable = p.income_month - (p.rent if p.tenure == "alquiler" else 0.0)
+            disposable = p.income_month - (self.dwellings[p.home].rent if p.home is not None else 0.0)
             desired = (base + MPC * max(0.0, disposable - base)
                        + WEALTH_SPEND * max(0.0, p.balance - SAVINGS_BUFFER))
             spend = max(0.0, min(desired, p.balance + OVERDRAFT))
@@ -470,6 +605,10 @@ class Economy:
                 L.transfer(m, "impuesto_dividendos", f, gov, tax)
                 gov.add_revenue("ahorro", tax)
                 owner.income_month += gross - tax
+
+            if f.housing:                    # gran tenedor: solo alquila (no contrata ni vende)
+                f.revenue_month = f.labor_cost_month = f.vat_due = 0.0
+                continue
 
             # autónomos y micro: el dueño cobra lo que deja el negocio (80 % del margen sobre el
             # resto de la plantilla; el 20 % se queda en la empresa). Contrata si el margen da para
@@ -582,8 +721,8 @@ class Economy:
         self.demographics()
         self.births()
         self.payroll_and_transfers()
-        self.rents()
         tables = self._sector_tables()
+        self.rents(tables)
         self.consumption(tables)
         self.public_purchases(tables)
         self.firms_step()

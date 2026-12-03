@@ -19,17 +19,18 @@ from .social import SocialNetwork
 
 # Cambia cuando cambia el modelo: las ejecuciones guardadas con otra versión se marcan como
 # desactualizadas en la pestaña Escenarios (no son comparables con las nuevas).
-MODEL_VERSION = "2026.12-escala-10000"
+MODEL_VERSION = "2026.12-vivienda"
 
 
 def run(scenario: policy.Scenario, n_persons: int = C.DEFAULT_PERSONS, months: int = 48,
         seed: int = 42, db_path: str | Path | None = None, verbose: bool = True) -> Economy:
     params = C.Params()
     ledger = Ledger(db_path)
-    persons, firms, gov, relations = generate(n_persons, seed, params)
+    persons, firms, gov, relations, dwellings = generate(n_persons, seed, params)
     social = SocialNetwork(persons, [(a, b) for a, b, k in relations if k == "amistad"], seed)
-    eco = Economy(persons, firms, gov, params, ledger, seed, relations, social)
+    eco = Economy(persons, firms, gov, params, ledger, seed, relations, social, dwellings)
     beliefs = BeliefModel(persons, seed)     # RNG propio: no altera la economía
+    beliefs.follower_rank = follower_rank(social)
     friendships = [(a, b) for a, b, k in relations if k == "amistad"]
 
     db = ledger.db
@@ -45,8 +46,8 @@ def run(scenario: policy.Scenario, n_persons: int = C.DEFAULT_PERSONS, months: i
                    [(f.id, f.sector, f.region, f.owner, 0, int(f.owner_works), int(f.national)) for f in firms])
     db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
                    [(a, b, k, 0) for a, b, k in relations])
-    db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
-                   [(p.id, p.landlord, "inquilino_de", 0) for p in persons if p.landlord is not None])
+    db.executemany("INSERT INTO dwellings VALUES (?,?,?,?,?)",
+                   [(d.id, d.region, d.owner, round(d.quality, 4), d.cost) for d in dwellings])
     # red social: dirigida, a = seguidor, b = seguido
     db.executemany("INSERT INTO relations VALUES (?,?,?,?)",
                    [(a, b, "sigue_a", 0) for a, b in social.edges])
@@ -55,7 +56,7 @@ def run(scenario: policy.Scenario, n_persons: int = C.DEFAULT_PERSONS, months: i
     for month in range(months):
         eco.month = month
         for action in scenario.actions_for(month):
-            policy.apply(action, eco)
+            policy.apply(action, eco, beliefs)
         start_tx = len(ledger._tx)
         eco.step()
         totals: dict[str, float] = defaultdict(float)
@@ -86,10 +87,17 @@ def run(scenario: policy.Scenario, n_persons: int = C.DEFAULT_PERSONS, months: i
                   f" | déficit {m['deficit_pct_pib']:6.1%} | Gini riqueza {m['gini_riqueza']:.3f}"
                   f" | CIS {m['ideologia_cis_media']:.2f}"
                   f" | empresas {m['empresas_activas']}")
+    db.executemany("INSERT INTO tenancies VALUES (?,?,?,?,?,?)", eco.tenancies)
+    db.commit()
     if verbose:
         print(f"  completado en {time.time() - t0:.1f}s → {ledger.path}")
     ledger.close()
     return eco
+
+
+def follower_rank(social: SocialNetwork) -> list[int]:
+    """Usuarios de la red ordenados por seguidores iniciales (desempate por id)."""
+    return sorted(social.users, key=lambda i: (-social.followers.get(i, 0), i))
 
 
 def seed_path(out: str | Path, seed: int) -> Path:

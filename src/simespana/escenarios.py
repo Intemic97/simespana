@@ -22,6 +22,11 @@ from pydantic import BaseModel
 
 from . import config as C
 from . import policy, report, simulation
+from .names import person_name
+from .population import generate
+from .social import SocialNetwork
+
+REF_SEED = 42      # semilla con la que se eligen los emisores de la difusión por redes
 
 # --------------------------------------------------------------------------- palancas
 # Cada palanca produce una acción {"mes", "tipo", campo: valor·escala, **extra}.
@@ -79,20 +84,57 @@ LEVERS: list[dict] = [
     {"key": "smi_pct", "grupo": "Rentas y salarios", "etiqueta": "Salario mínimo · subida",
      "ayuda": "Subida sobre el SMI vigente en ese momento.", "unidad": "%", "tipo": "smi",
      "campo": "cambio_pct", "defecto": 0, "min": -20, "max": 50, "paso": 1},
-    {"key": "pensiones", "grupo": "Rentas y salarios", "etiqueta": "Revalorización de pensiones",
-     "ayuda": "Subida anual. Por defecto, con el IPC.", "unidad": "%/año", "tipo": "pensiones_revalorizacion",
-     "campo": "pct", "defecto": _P.cpi_annual * 100, "min": -5, "max": 10, "paso": 0.1},
     {"key": "salarios_publicos", "grupo": "Rentas y salarios", "etiqueta": "Subida de salarios públicos",
      "ayuda": "Subida anual. Por defecto, con el IPC.", "unidad": "%/año", "tipo": "salarios_publicos",
      "campo": "pct", "defecto": _P.cpi_annual * 100, "min": -5, "max": 10, "paso": 0.1},
-    {"key": "imv", "grupo": "Rentas y salarios", "etiqueta": "Ingreso mínimo vital", "unidad": "€/mes",
-     "tipo": "imv", "campo": "nuevo", "defecto": _P.imv_monthly, "min": 0, "max": 1500, "paso": 10},
-    {"key": "jubilacion", "grupo": "Rentas y salarios", "etiqueta": "Edad de jubilación", "unidad": "años",
+    # pensiones y prestaciones
+    {"key": "pensiones_recorte", "grupo": "Pensiones y prestaciones", "etiqueta": "Pensiones en curso · cambio inmediato",
+     "ayuda": "Sube o recorta de una vez todas las pensiones que ya se cobran. Nadie baja de la pensión mínima.",
+     "unidad": "%", "tipo": "pensiones_recorte", "campo": "cambio_pct", "defecto": 0, "min": -50, "max": 30, "paso": 1},
+    {"key": "pensiones", "grupo": "Pensiones y prestaciones", "etiqueta": "Revalorización de pensiones",
+     "ayuda": "Subida anual (meses 12, 24 y 36). Por defecto, con el IPC; por debajo pierden poder adquisitivo.",
+     "unidad": "%/año", "tipo": "pensiones_revalorizacion",
+     "campo": "pct", "defecto": _P.cpi_annual * 100, "min": -5, "max": 10, "paso": 0.1},
+    {"key": "pension_sustitucion", "grupo": "Pensiones y prestaciones", "etiqueta": "Pensiones nuevas · tasa de sustitución",
+     "ayuda": "Pensión inicial de quien se jubila, en % de su último salario bruto.", "unidad": "%",
+     "tipo": "pension_sustitucion", "campo": "nuevo", "escala": 0.01, "defecto": _P.pension_replacement * 100,
+     "min": 20, "max": 100, "paso": 1},
+    {"key": "pension_minima", "grupo": "Pensiones y prestaciones", "etiqueta": "Pensión mínima", "unidad": "€/mes",
+     "ayuda": "Si sube, se suben las pensiones en curso que queden por debajo.",
+     "tipo": "pension_minima", "campo": "nuevo_mensual", "defecto": _P.min_pension_monthly, "min": 0, "max": 2000, "paso": 10},
+    {"key": "pension_maxima", "grupo": "Pensiones y prestaciones", "etiqueta": "Pensión máxima", "unidad": "€/mes",
+     "ayuda": "Tope de las pensiones nuevas (las que ya se cobran no se tocan).",
+     "tipo": "pension_maxima", "campo": "nuevo_mensual", "defecto": round(_P.max_pension_monthly), "min": 1000, "max": 8000, "paso": 50},
+    {"key": "jubilacion", "grupo": "Pensiones y prestaciones", "etiqueta": "Edad de jubilación", "unidad": "años",
      "tipo": "edad_jubilacion", "campo": "nueva", "defecto": _P.retirement_age, "min": 60, "max": 72, "paso": 1},
+    {"key": "paro_sustitucion", "grupo": "Pensiones y prestaciones", "etiqueta": "Prestación por desempleo · cuantía",
+     "ayuda": "En % del último salario bruto (con el tope de abajo).", "unidad": "%", "tipo": "paro_sustitucion",
+     "campo": "nuevo", "escala": 0.01, "defecto": _P.unemployment_replacement * 100, "min": 0, "max": 100, "paso": 1},
+    {"key": "paro_tope", "grupo": "Pensiones y prestaciones", "etiqueta": "Prestación por desempleo · tope", "unidad": "€/mes",
+     "tipo": "paro_tope", "campo": "nuevo_mensual", "defecto": _P.unemployment_cap_monthly, "min": 0, "max": 3000, "paso": 25},
+    {"key": "paro_duracion", "grupo": "Pensiones y prestaciones", "etiqueta": "Prestación por desempleo · duración",
+     "ayuda": "Meses de prestación contributiva; después viene el subsidio.", "unidad": "meses",
+     "tipo": "paro_duracion", "campo": "meses", "defecto": _P.unemployment_months, "min": 0, "max": 48, "paso": 1},
+    {"key": "subsidio", "grupo": "Pensiones y prestaciones", "etiqueta": "Subsidio por desempleo · cuantía", "unidad": "€/mes",
+     "ayuda": "En euros de hoy (se actualiza con el IPC).", "tipo": "subsidio", "campo": "nuevo_mensual",
+     "defecto": _P.subsidy_monthly, "min": 0, "max": 1500, "paso": 10},
+    {"key": "subsidio_duracion", "grupo": "Pensiones y prestaciones", "etiqueta": "Subsidio por desempleo · duración",
+     "ayuda": "Meses de subsidio tras agotar la prestación.", "unidad": "meses", "tipo": "subsidio_duracion",
+     "campo": "meses", "defecto": _P.subsidy_months, "min": 0, "max": 60, "paso": 1},
+    {"key": "imv", "grupo": "Pensiones y prestaciones", "etiqueta": "Ingreso mínimo vital", "unidad": "€/mes",
+     "ayuda": "Para mayores de 23 sin ingresos y con menos de 2.000 € ahorrados.",
+     "tipo": "imv", "campo": "nuevo", "defecto": _P.imv_monthly, "min": 0, "max": 1500, "paso": 10},
     # vivienda
-    {"key": "tope_alquiler", "grupo": "Vivienda", "etiqueta": "Precio máximo del alquiler",
-     "ayuda": "Tope en €/mes para los alquileres vigentes y los nuevos. Vacío = sin tope.", "unidad": "€/mes",
+    {"key": "tope_alquiler", "grupo": "Vivienda", "etiqueta": "Precio máximo del alquiler · todos",
+     "ayuda": "Tope en €/mes para los alquileres vigentes y los nuevos, de cualquier propietario. "
+              "Si alquilar deja de compensar, los propietarios retiran pisos al quedar libres o al "
+              "vencer el contrato. Vacío = sin tope.", "unidad": "€/mes",
      "tipo": "tope_alquiler", "campo": "maximo_mensual", "defecto": None, "nullable": True,
+     "min": 200, "max": 3000, "paso": 25},
+    {"key": "tope_alquiler_grandes", "grupo": "Vivienda", "etiqueta": "Precio máximo del alquiler · grandes tenedores",
+     "ayuda": "Tope solo para las empresas con muchos pisos (≈ 8 % del alquiler), como en la Ley de "
+              "Vivienda. Los pequeños propietarios no se ven afectados. Vacío = sin tope.", "unidad": "€/mes",
+     "tipo": "tope_alquiler_grandes", "campo": "maximo_mensual", "defecto": None, "nullable": True,
      "min": 200, "max": 3000, "paso": 25},
     {"key": "desahucio", "grupo": "Vivienda", "etiqueta": "Tiempo de desocupación",
      "ayuda": "Meses que un inquilino puede estar sin pagar antes de ser desahuciado.", "unidad": "meses",
@@ -123,6 +165,14 @@ KPIS: list[dict] = [
     {"key": "alquiler_medio", "etiqueta": "Alquiler medio", "fmt": "eur"},
     {"key": "hogares_impago", "etiqueta": "Inquilinos en impago", "fmt": "int"},
     {"key": "desahucios_mes", "etiqueta": "Desahucios al mes", "fmt": "dec1"},
+    {"key": "pisos_alquilados", "etiqueta": "Pisos alquilados", "fmt": "int"},
+    {"key": "pisos_retirados", "etiqueta": "Pisos retirados del alquiler", "fmt": "int"},
+    {"key": "pisos_retirados_pequenos", "etiqueta": "· de pequeños propietarios", "fmt": "int"},
+    {"key": "pisos_retirados_grandes", "etiqueta": "· de grandes tenedores", "fmt": "int"},
+    {"key": "contratos_no_renovados_mes", "etiqueta": "Contratos no renovados al mes", "fmt": "dec1"},
+    {"key": "renta_neta_piso_pequenos", "etiqueta": "Rendimiento neto por piso · pequeños", "fmt": "eur"},
+    {"key": "renta_neta_piso_grandes", "etiqueta": "Rendimiento neto por piso · grandes", "fmt": "eur"},
+    {"key": "jovenes_sin_emancipar", "etiqueta": "Jóvenes (25–39) sin emancipar", "fmt": "pct"},
     {"key": "ideologia_cis_media", "etiqueta": "Autoubicación media (1–10)", "fmt": "dec2"},
     {"key": "ideologia_econ_media", "etiqueta": "Eje económico medio", "fmt": "dec2"},
     {"key": "ideologia_cult_media", "etiqueta": "Eje cultural medio", "fmt": "dec2"},
@@ -137,6 +187,34 @@ def _kpi_value(m: dict, key: str) -> float:
     if key == "deuda_mm":
         return m.get("deuda_pct_pib", 0.0) * m.get("pib_anualizado_mm", 0.0)
     return float(m.get(key, 0.0))
+
+
+# --------------------------------------------------------------------------- emisores
+_people_cache: dict[tuple[int, int], list[dict]] = {}
+
+
+def _fold(t: str) -> str:
+    return unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
+
+
+def social_accounts(seed: int = REF_SEED, n: int = C.DEFAULT_PERSONS) -> list[dict]:
+    """Cuentas de la red social de la población inicial, ordenadas por seguidores.
+
+    Es la misma población (y red) con la que arranca cualquier simulación con esa semilla,
+    así que los ids sirven para la acción «difusion_redes». Se genera una vez (≈ 1 s).
+    """
+    key = (seed, n)
+    if key not in _people_cache:
+        persons, _, _, relations, _ = generate(n, seed, C.Params())
+        social = SocialNetwork(persons, [(a, b) for a, b, k in relations if k == "amistad"], seed)
+        out = []
+        for rank, i in enumerate(simulation.follower_rank(social)):
+            p = persons[i]
+            name = person_name(seed, i, p.sex)
+            out.append({"id": i, "nombre": name, "seguidores": social.followers.get(i, 0), "rango": rank,
+                        "edad": int(p.age), "region": p.region, "intereses": p.interests, "_q": _fold(name)})
+        _people_cache[key] = out
+    return _people_cache[key]
 
 
 # --------------------------------------------------------------------------- utilidades
@@ -240,6 +318,14 @@ def register(app: FastAPI, runs_root: Path, scenarios_dir: Path) -> None:
     @app.get("/api/levers")
     def levers() -> dict:
         return {"palancas": LEVERS, "kpis": KPIS}
+
+    @app.get("/api/social/accounts")
+    def accounts(q: str = "", limit: int = 20) -> dict:
+        """Buscador de emisores para la difusión por redes (por nombre; vacío = los más seguidos)."""
+        words = _fold(q).split()
+        rows = [r for r in social_accounts() if all(w in r["_q"] for w in words)]
+        return {"semilla": REF_SEED, "total": len(social_accounts()),
+                "cuentas": [{k: v for k, v in r.items() if k != "_q"} for r in rows[:max(1, min(limit, 100))]]}
 
     @app.get("/api/scenarios")
     def scenarios() -> list[dict]:

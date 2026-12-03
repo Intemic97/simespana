@@ -53,6 +53,7 @@ _SECTOR = {
     "servicios": ["Servicios", "Consultoría", "Tecnologías", "Gestoría"],
     "industria": ["Industrial", "Metalúrgica", "Talleres", "Manufacturas"],
     "construccion": ["Construcciones", "Obras", "Reformas", "Estructuras"],
+    "inmobiliaria": ["Inmobiliaria", "Patrimonial", "Rentas Urbanas", "Gestión de Activos"],
 }
 _FORMA = ["S.L.", "S.L.", "S.L.", "S.A.", "S.Coop."]
 

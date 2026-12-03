@@ -91,6 +91,8 @@ export interface FirmDetail {
   clase?: string
   nacional?: boolean
   duenio_trabaja?: boolean
+  /** gran tenedor: pisos en propiedad, alquilados al final y retirados del alquiler */
+  viviendas?: { total: number; alquiladas: number; retiradas: number } | null
   impuestos?: { mes: number; sociedades: number; cot_empresa: number; iva: number; irpf_retenido: number; cot_trabajador: number; dividendos: number }[]
   serie: { mes: number; empleados: number; saldo: number; ventas: number; coste_laboral: number; activa: number }[]
   plantilla: Ref[]
@@ -165,6 +167,10 @@ export interface Lever {
 }
 export interface KpiDef { key: string; etiqueta: string; fmt: 'pct' | 'pct0' | 'mm' | 'eur' | 'int' | 'dec1' | 'dec2' | 'dec3' }
 export type Action = { mes: number; tipo: string } & Record<string, unknown>
+/** cuenta de la red social de la población de referencia (emisor de la difusión por redes) */
+export interface SocialAccount {
+  id: number; nombre: string; seguidores: number; rango: number; edad: number; region: string; intereses: string[]
+}
 export interface Scenario {
   id: string; nombre: string; descripcion: string; acciones: Action[]; protegido?: boolean
   simulaciones?: { semillas: number[]; desactualizadas: number; personas: number | null; runs: string[] }
@@ -206,5 +212,7 @@ export const scenariosApi = {
   simulate: (escenario: string, semillas: number) => send<Job>('POST', 'simulations', { escenario, semillas }),
   jobs: () => get<Job[]>('simulations'),
   compare: (escenario: string, base = 'base') => get<Comparison>('compare', { escenario, base }),
+  accounts: (q: string, limit = 12) =>
+    get<{ semilla: number; total: number; cuentas: SocialAccount[] }>('social/accounts', { q, limit }),
   deleteRuns: (runs: string[]) => send<{ borradas: string[]; bytes_liberados: number }>('POST', 'runs/delete', { runs }),
 }

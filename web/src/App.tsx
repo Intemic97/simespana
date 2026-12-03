@@ -281,7 +281,7 @@ export default function App() {
           </nav>
           <div className="panel-body"><ErrorBoundary resetKey={`${tab}|${selected}|${run}`}>
             {tab === 'escenarios' ? (
-              <Scenarios onOpenRun={openRun} onRunsChanged={refreshRuns} currentRun={run} />
+              <Scenarios onOpenRun={openRun} onRunsChanged={refreshRuns} currentRun={run} theme={theme} />
             ) : tab === 'vista' ? (
               <ViewPanel theme={theme} colorMode={colorMode} setColorMode={setColorMode} sizeMode={sizeMode} setSizeMode={setSizeMode}
                 edgeTypes={edgeTypes} setEdgeTypes={setEdgeTypes} edgeCounts={edgeCounts}

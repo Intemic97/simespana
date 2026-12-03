@@ -1,0 +1,31 @@
+{
+  "nombre": "Campañas ultraderecha",
+  "descripcion": "",
+  "acciones": [
+    {
+      "mes": 1,
+      "tipo": "difusion_redes",
+      "personas": [
+        3865,
+        3165
+      ],
+      "rangos": [
+        371,
+        0
+      ],
+      "nombres": [
+        "Juan León Carrasco",
+        "Daniel Garrido Moreno"
+      ],
+      "seguidores": [
+        18,
+        387
+      ],
+      "semilla_ref": 42,
+      "econ": 0.25,
+      "cult": 0.9,
+      "intensidad": 2.5,
+      "duracion_meses": 1
+    }
+  ]
+}

@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import config as C
-from .model import (EMPLEADO, ESTUDIANTE, INACTIVO, JUBILADO, PARADO, Firm,
+from .model import (EMPLEADO, ESTUDIANTE, INACTIVO, JUBILADO, PARADO, Dwelling, Firm,
                     Government, Person)
 
 
@@ -49,7 +49,7 @@ def new_adult(rng, pid: int, params: C.Params) -> Person:
 
 
 def generate(n: int, seed: int, params: C.Params):
-    """Devuelve (personas, empresas, gobierno, relaciones)."""
+    """Devuelve (personas, empresas, gobierno, relaciones, viviendas en alquiler)."""
     rng = np.random.default_rng(seed)
     regions = {r: w for r, (w, _) in C.REGIONS.items()}
     persons: list[Person] = []
@@ -110,25 +110,66 @@ def generate(n: int, seed: int, params: C.Params):
     # --- Empresas (tamaños de Cifras PYME a escala) ------------------------------------
     firms = _make_firms(rng, persons, private, params, regions)
 
-    # --- Vivienda: caseros e inquilinos --------------------------------------------
+    # --- Vivienda: pequeños propietarios, grandes tenedores e inquilinos -----------------
     n_landlords = max(1, int(n * C.LANDLORD_SHARE))
     landlords = sorted((p for p in persons if p.age > 35),
                        key=lambda q: -(q.balance * rng.random()))[:n_landlords]
     landlord_ids = {q.id for q in landlords}
+    renters: list[Person] = []
     for p in persons:
         if p.id in landlord_ids:
             continue
         r = rng.random()
         renter_p = C.RENTER_SHARE * (2.2 if p.age < 35 else 0.7)
         if r < renter_p:
-            ll = landlords[int(rng.integers(len(landlords)))]
-            p.tenure, p.landlord = "alquiler", ll.id
-            p.rent = round(C.BASE_RENT * C.REGIONS[p.region][1] * rng.lognormal(0, 0.25), 2)
-            ll.tenants.append(p.id)
+            renters.append(p)
         elif r < renter_p + 0.07 or p.status == ESTUDIANTE:
             p.tenure = "cedida"
+    dwellings = _make_housing(rng, persons, firms, landlords, renters, params)
+    return persons, firms, gov, _social_relations(rng, persons, n), dwellings
 
-    # --- Relaciones sociales (amistad y familia, con homofilia) ----------------------
+
+def _make_housing(rng, persons: list[Person], firms: list[Firm], landlords: list[Person],
+                  renters: list[Person], params: C.Params) -> list[Dwelling]:
+    """Un piso por inquilino. Una parte (más en las grandes ciudades) es de grandes tenedores
+    (empresas con decenas de pisos a escala); el resto, de pequeños propietarios (personas)."""
+    conc = {r: C.BIG_HOLDER_CONCENTRATION.get(r, C.BIG_HOLDER_OTHER) for r in C.REGIONS}
+    mean_conc = np.mean([conc[p.region] for p in renters]) if renters else 1.0
+    n_big = sum(1 for _ in renters) * C.BIG_HOLDER_SHARE
+    holders: list[Firm] = []
+    rich = sorted(persons, key=lambda q: -q.balance)[: max(10, len(persons) // 50)]
+    for _ in range(max(1, round(n_big / C.BIG_HOLDER_FLATS)) if renters else 0):
+        owner = rich[int(rng.integers(len(rich)))]
+        f = Firm(id=len(firms), sector="inmobiliaria",
+                 region=_choice(rng, {r: w for r, w in C.BIG_HOLDER_CONCENTRATION.items()}),
+                 owner=owner.id, balance=0.0, wage_level=1.0, housing=True)
+        firms.append(f)
+        holders.append(f)
+    dwellings: list[Dwelling] = []
+    for p in renters:
+        market = C.BASE_RENT * C.REGIONS[p.region][1]
+        quality = float(rng.lognormal(0, 0.25))
+        big = holders and rng.random() < C.BIG_HOLDER_SHARE * conc[p.region] / mean_conc
+        if big:
+            f = holders[int(rng.integers(len(holders)))]
+            owner_acc, kind = f.account, "empresa"
+        else:
+            ll = landlords[int(rng.integers(len(landlords)))]
+            owner_acc, kind = ll.account, "persona"
+        d = Dwelling(id=len(dwellings), region=p.region, owner=owner_acc, quality=quality,
+                     cost=round(C.HOUSING_COST_SHARE[kind] * market * quality, 2),
+                     rent=round(market * quality, 2), tenant=p.id,
+                     contract_end=int(rng.integers(1, C.CONTRACT_YEARS[kind] * 12 + 1)))
+        dwellings.append(d)
+        (f.properties if big else ll.properties).append(d.id)
+        p.tenure, p.home = "alquiler", d.id
+    for f in holders:            # colchón inicial: seis meses de gastos
+        f.balance = round(6 * sum(dwellings[i].cost for i in f.properties) + 10_000, 2)
+    return dwellings
+
+
+def _social_relations(rng, persons: list[Person], n: int) -> list[tuple[int, int, str]]:
+    """Amistad y familia, con homofilia por comunidad y edad."""
     relations: list[tuple[int, int, str]] = []
     by_region: dict[str, list[Person]] = {}
     for p in persons:
@@ -144,8 +185,7 @@ def generate(n: int, seed: int, params: C.Params):
             q = pool[int(rng.integers(len(pool)))]
             if q.id != p.id:
                 relations.append((min(p.id, q.id), max(p.id, q.id), "familia"))
-    relations = sorted(set(relations))
-    return persons, firms, gov, relations
+    return sorted(set(relations))
 
 
 def _firm_sizes(rng, n_workers: int) -> list[tuple[str, int]]:

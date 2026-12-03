@@ -1,0 +1,27 @@
+{
+  "nombre": "fachismo",
+  "descripcion": "",
+  "acciones": [
+    {
+      "mes": 12,
+      "tipo": "difusion_redes",
+      "personas": [
+        3165
+      ],
+      "rangos": [
+        0
+      ],
+      "nombres": [
+        "Daniel Garrido Moreno"
+      ],
+      "seguidores": [
+        385
+      ],
+      "semilla_ref": 42,
+      "econ": -0.88,
+      "cult": 0.87,
+      "intensidad": 7,
+      "duracion_meses": null
+    }
+  ]
+}

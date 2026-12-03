@@ -1,0 +1,21 @@
+{
+  "nombre": "reducción pensiones",
+  "descripcion": "",
+  "acciones": [
+    {
+      "mes": 12,
+      "tipo": "pensiones_revalorizacion",
+      "pct": -5
+    },
+    {
+      "mes": 12,
+      "tipo": "salarios_publicos",
+      "pct": -4.8
+    },
+    {
+      "mes": 12,
+      "tipo": "edad_jubilacion",
+      "nueva": 72
+    }
+  ]
+}

@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS firm_month (
     month INTEGER, id INTEGER, employees INTEGER, balance REAL,
     revenue REAL, labor_cost REAL, alive INTEGER);
 CREATE TABLE IF NOT EXISTS metrics (month INTEGER PRIMARY KEY, data TEXT);
+CREATE TABLE IF NOT EXISTS dwellings (
+    id INTEGER PRIMARY KEY, region TEXT, owner TEXT, quality REAL, cost REAL);
+CREATE TABLE IF NOT EXISTS tenancies (
+    dwelling INTEGER, tenant INTEGER, owner TEXT, start_month INTEGER, end_month INTEGER,
+    end_reason TEXT);
 CREATE TABLE IF NOT EXISTS belief_month (
     month INTEGER, id INTEGER, econ REAL, cult REAL, sat REAL, trust REAL);
 CREATE INDEX IF NOT EXISTS ix_bm_month ON belief_month(month);

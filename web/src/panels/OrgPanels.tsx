@@ -112,7 +112,17 @@ export function FirmPanel({ run, id, onSelect, mes, fiscal, theme }: { run: stri
           </div>
         </div>
       </div>
-      {cur && (
+      {cur && d.viviendas && (
+        <div className="stats3">
+          <Stat label="Pisos" value={int(d.viviendas.total)} />
+          <Stat label="Alquilados (final)" value={int(d.viviendas.alquiladas)} />
+          <Stat label="Retirados del alquiler" value={int(d.viviendas.retiradas)} />
+        </div>
+      )}
+      {cur && d.viviendas && <p className="hint">Gran tenedor de vivienda: cobra alquileres, paga los gastos de los pisos e
+        Impuesto de Sociedades, y reparte dividendos a su propietario. Si un tope hace que alquilar rinda menos que vender
+        o el alquiler de temporada, retira pisos al quedar libres o al vencer los contratos (7 años).</p>}
+      {cur && !d.viviendas && (
         <div className="stats3">
           <Stat label="Empleados" value={int(cur.empleados)} />
           <Stat label="Saldo" value={eurShort(cur.saldo)} />
@@ -122,7 +132,7 @@ export function FirmPanel({ run, id, onSelect, mes, fiscal, theme }: { run: stri
       <Section title="Trayectoria">
         <Sparkline values={d.serie.map(m => m.empleados)} fmt={v => `${int(v)} empleados`} label="Plantilla" xs={xs} marker={mk} />
         <Sparkline values={d.serie.map(m => m.saldo)} fmt={eur} label="Saldo" zero color="var(--series-3)" height={44} xs={xs} marker={mk} />
-        <Sparkline values={d.serie.map(m => m.ventas)} fmt={eur} label="Ventas mensuales" color="var(--series-2)" height={44} xs={xs} marker={mk} />
+        <Sparkline values={d.serie.map(m => m.ventas)} fmt={eur} label={d.viviendas ? 'Alquileres cobrados al mes' : 'Ventas mensuales'} color="var(--series-2)" height={44} xs={xs} marker={mk} />
       </Section>
       {cur && <FirmTaxes d={d} mes={cur.mes} fiscal={fiscal} theme={theme} />}
       <Section title="Propiedad">

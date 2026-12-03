@@ -23,21 +23,23 @@ class Person:
     interests: list[str]
     consumption_prefs: dict[str, float]
     tenure: str = "propietario"          # propietario | alquiler | cedida
-    landlord: int | None = None
-    rent: float = 0.0
+    home: int | None = None              # vivienda alquilada (id de Dwelling)
     employer: str | None = None          # "F12" o "GOV:sanidad"
     gross_salary: float = 0.0            # bruto mensual
     last_salary: float = 0.0
     pension: float = 0.0
     months_unemployed: int = 0
     firm_owned: int | None = None
-    tenants: list[int] = field(default_factory=list)
+    properties: list[int] = field(default_factory=list)   # viviendas en alquiler que posee
     rent_arrears: float = 0.0            # alquiler impagado acumulado
     months_arrears: int = 0              # meses seguidos sin pagar el alquiler
     shops: dict[str, int] = field(default_factory=dict)   # tienda habitual por sector (id de empresa)
+    left_home_month: int = -1            # último mes en que perdió su vivienda de alquiler…
+    left_home_reason: str = ""           # …y por qué: desahucio | fin_contrato
     # acumuladores del mes en curso
     income_month: float = 0.0
     rental_income_month: float = 0.0
+    regular_income_month: float = 0.0   # neto de nómina, pensión, prestación o IMV (sin rentas)
     spending_month: float = 0.0
 
     @property
@@ -68,10 +70,31 @@ class Firm:
     owner_works: bool = False            # autónomos y microempresas: el dueño trabaja en ella
     national: bool = False               # grandes empresas: plantilla de todas las comunidades
     low_months: int = 0                  # meses seguidos en que el dueño-trabajador gana < ½ SMI
+    housing: bool = False                # gran tenedor de vivienda (no vende bienes ni contrata)
+    properties: list[int] = field(default_factory=list)   # viviendas (solo grandes tenedores)
 
     @property
     def account(self) -> str:
         return f"F{self.id}"
+
+
+@dataclass(slots=True)
+class Dwelling:
+    """Vivienda del mercado de alquiler. El propietario es una persona (pequeño propietario)
+    o una empresa gran tenedora."""
+    id: int
+    region: str
+    owner: str                           # cuenta del propietario: "P12" o "F40"
+    quality: float                       # alquiler de mercado relativo a la media de su comunidad
+    cost: float                          # gastos fijos €/mes: IBI, comunidad, seguro, mantenimiento
+    rent: float = 0.0                    # alquiler del contrato vigente
+    tenant: int | None = None
+    state: str = "alquilada"             # alquilada | libre (busca inquilino) | retirada
+    contract_end: int = 0                # mes en que vence el contrato
+
+    @property
+    def big(self) -> bool:
+        return self.owner.startswith("F")
 
 
 @dataclass

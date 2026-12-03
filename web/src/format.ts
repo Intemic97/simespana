@@ -48,7 +48,7 @@ export const VIVIENDA: Record<string, string> = {
 }
 export const SECTOR: Record<string, string> = {
   alimentacion: 'Alimentación', comercio: 'Comercio', hosteleria: 'Hostelería', transporte: 'Transporte',
-  servicios: 'Servicios', industria: 'Industria', construccion: 'Construcción',
+  servicios: 'Servicios', industria: 'Industria', construccion: 'Construcción', inmobiliaria: 'Inmobiliaria (gran tenedor)',
 }
 export const RELACION: Record<string, string> = {
   familia: 'Familia', amistad: 'Amistad', casero: 'Casero', inquilino: 'Inquilino',
@@ -62,6 +62,9 @@ export const EVENTO: Record<string, string> = {
   apertura_empresa: 'Apertura de empresa', cierre_empresa: 'Cierre de empresa',
   cambio_propietario: 'Cambio de propietario', actualizacion_anual: 'Actualización anual',
   impago_alquiler: 'Deja de pagar el alquiler', desahucio: 'Desahucio', nuevo_alquiler: 'Alquila un piso',
+  difusion_redes: 'Difunde una campaña en redes', politica: 'Cambio de política',
+  fin_contrato: 'El propietario no renueva el alquiler', piso_retirado: 'Retira un piso del alquiler',
+  piso_vuelve_al_mercado: 'Vuelve a alquilar un piso',
 }
 export const TRANSACCION: Record<string, string> = {
   nomina: 'Nómina', alquiler: 'Alquiler', consumo: 'Consumo', pension: 'Pensión',
@@ -73,13 +76,14 @@ export const TRANSACCION: Record<string, string> = {
   impuesto_sociedades: 'Impuesto de Sociedades',
   irpf_nomina: 'IRPF retenido en nómina', cotizacion_trabajador: 'Cotización a la Seguridad Social',
   irpf_pension: 'IRPF de la pensión', iva_estimado: 'IVA de sus compras',
-  alquiler_atrasado: 'Alquiler atrasado (devolución)',
+  alquiler_atrasado: 'Alquiler atrasado (devolución)', gastos_vivienda: 'Gastos del piso (IBI, comunidad, mantenimiento)',
 }
 
 /** miles de millones de € con un decimal si hace falta: 1.234 mm € / 8,8 mm € */
 export const mm = (v: number) => `${Math.abs(v) >= 100 ? int(v) : dec(v)} mm €`
 export const CLASE_EMPRESA: Record<string, string> = {
   autonomo: 'Autónomo', micro: 'Microempresa', pequena: 'Pequeña empresa', mediana: 'Mediana empresa', grande: 'Gran empresa',
+  gran_tenedor: 'Gran tenedor de vivienda',
 }
 
 export const label = (dict: Record<string, string>, k: string | null | undefined) =>
@@ -91,6 +95,7 @@ const EVENTO_CONTRAPARTE: Record<string, string> = {
   cambio_propietario: 'Hereda la empresa', contratacion: 'Contrata a', despido: 'Despide a',
   despido_cierre: 'Despido por cierre', baja_por_fallecimiento: 'Fallece un empleado', jubilacion: 'Se jubila',
   impago_alquiler: 'Su inquilino deja de pagar', desahucio: 'Desahucia a', nuevo_alquiler: 'Nuevo inquilino',
+  fin_contrato: 'No renueva el contrato a',
 }
 const EVENTO_EMPRESA: Record<string, string> = {
   apertura_empresa: 'Apertura · propietario', cierre_empresa: 'Cierre · propietario',

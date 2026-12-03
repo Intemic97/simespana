@@ -65,8 +65,46 @@ def compute(economy, tx_totals: dict[str, float]) -> dict:
         "gastos_por_tipo": {k: round(v * 12 * scale / bn, 2) for k, v in gov.spending_month.items()},
         "presupuesto_ministerios": dict(economy.params.ministry_budget),
         "inquilinos": len(tenants),
-        "alquiler_medio": round(float(np.mean([p.rent for p in tenants])), 2) if tenants else 0.0,
+        "alquiler_medio": round(float(np.mean([economy.dwellings[p.home].rent for p in tenants])), 2)
+        if tenants else 0.0,
         "hogares_impago": sum(p.months_arrears > 0 for p in tenants),
         "desahucios_mes": economy.evictions_month,
-        "pisos_vacios": len(economy.vacant),
+        **housing(economy, persons),
+    }
+
+
+def housing(economy, persons) -> dict:
+    """Mercado de alquiler: oferta, pisos retirados y rentabilidad por tipo de propietario."""
+    ds = economy.dwellings
+    if not ds:
+        return {}
+    state = {"alquilada": 0, "libre": 0, "retirada": 0}
+    big_withdrawn = big_total = 0
+    for d in ds:
+        state[d.state] += 1
+        big_total += d.big
+        big_withdrawn += d.big and d.state == "retirada"
+    # rendimiento neto por piso en el mercado (alquiler cobrado − gastos fijos), del mes
+    net = {True: [0.0, 0], False: [0.0, 0]}
+    for d in ds:
+        if d.state != "retirada":
+            net[d.big][1] += 1
+            net[d.big][0] += (d.rent if d.state == "alquilada" and economy.persons[d.tenant].months_arrears == 0
+                              else 0.0) - d.cost
+    young = [p for p in persons if 25 <= p.age < 40]
+    hm = economy.housing_month
+    return {
+        "pisos_en_alquiler": state["alquilada"] + state["libre"],
+        "pisos_alquilados": state["alquilada"],
+        "pisos_libres": state["libre"],
+        "pisos_retirados": state["retirada"],
+        "pisos_retirados_grandes": big_withdrawn,
+        "pisos_retirados_pequenos": state["retirada"] - big_withdrawn,
+        "cuota_grandes_tenedores": round(big_total / len(ds), 4),
+        "renta_neta_piso_pequenos": round(net[False][0] / max(1, net[False][1]), 2),
+        "renta_neta_piso_grandes": round(net[True][0] / max(1, net[True][1]), 2),
+        "nuevos_alquileres_mes": hm.get("nuevos_alquileres", 0),
+        "contratos_no_renovados_mes": hm.get("no_renovados", 0),
+        "pisos_retirados_mes": hm.get("retirados", 0),
+        "jovenes_sin_emancipar": round(sum(p.tenure == "cedida" for p in young) / max(1, len(young)), 4),
     }

@@ -61,33 +61,33 @@
     },
     {
       "mes": 12,
-      "tipo": "smi",
-      "cambio_pct": 30
-    },
-    {
-      "mes": 12,
-      "tipo": "pensiones_revalorizacion",
-      "pct": 2.4
-    },
-    {
-      "mes": 12,
-      "tipo": "salarios_publicos",
-      "pct": 4.3
-    },
-    {
-      "mes": 12,
       "tipo": "imv",
       "nuevo": 0
     },
     {
       "mes": 12,
-      "tipo": "edad_jubilacion",
-      "nueva": 60
+      "tipo": "tope_alquiler",
+      "maximo_mensual": 2225
     },
     {
       "mes": 12,
-      "tipo": "tope_alquiler",
-      "maximo_mensual": 2225
+      "tipo": "smi",
+      "cambio_pct": -18
+    },
+    {
+      "mes": 12,
+      "tipo": "edad_jubilacion",
+      "nueva": 72
+    },
+    {
+      "mes": 12,
+      "tipo": "salarios_publicos",
+      "pct": -3.7
+    },
+    {
+      "mes": 12,
+      "tipo": "pensiones_revalorizacion",
+      "pct": -4.2
     }
   ]
 }

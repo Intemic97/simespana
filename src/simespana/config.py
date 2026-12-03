@@ -100,6 +100,25 @@ LOCAL_HIRING = 0.9                  # prob. de que una vacante se cubra con un p
 RENTER_SHARE = 0.19
 LANDLORD_SHARE = 0.06               # adultos con viviendas en alquiler
 BASE_RENT = 750.0                   # €/mes, antes del multiplicador regional
+
+# --- Mercado de alquiler: pequeños propietarios (personas) y grandes tenedores (empresas) ---
+# Coeficientes aproximados, pendientes de calibrar. Claves: "persona" | "empresa".
+BIG_HOLDER_SHARE = 0.08             # pisos en alquiler de grandes tenedores (4–10 % según la fuente)
+BIG_HOLDER_FLATS = 12               # pisos por gran tenedor en el modelo (≈ 120.000 reales a escala)
+# los grandes tenedores se concentran en las grandes ciudades (peso relativo por comunidad)
+BIG_HOLDER_CONCENTRATION = {"Madrid": 2.5, "Cataluña": 2.5, "C. Valenciana": 1.2, "Andalucía": 1.0,
+                            "Baleares": 1.5, "País Vasco": 1.0, "Canarias": 0.8}
+BIG_HOLDER_OTHER = 0.3              # peso del resto de comunidades
+HOUSING_COST_SHARE = {"persona": 0.20, "empresa": 0.15}   # gastos fijos / alquiler de mercado
+# alternativa a alquilar (vender, temporada, turístico…), en fracción del alquiler de mercado sin
+# tope: si alquilar rinde menos, el propietario retira el piso cuando queda libre o vence el contrato
+ALT_RETURN = {"persona": 0.60, "empresa": 0.72}
+WITHDRAW_PROB = {"persona": 0.25, "empresa": 0.60}    # prob. de retirarlo en cada decisión
+RETURN_PROB = 0.04                  # prob. mensual de que un piso retirado vuelva si ya compensa
+CONTRACT_YEARS = {"persona": 5, "empresa": 7}         # duración mínima legal (LAU)
+DEFAULT_RISK = 0.04                 # prob. anual de impago grave (coste esperado ∝ plazo de desahucio)
+SMALL_OWNER_TOLERANCE = 3           # meses que un pequeño propietario espera además del plazo legal
+RERENT_PROB = 0.3                   # prob. mensual de encontrar inquilino para un piso libre
 MEDIAN_GROSS_ANNUAL_SALARY = 25_000.0   # a tiempo completo; se prorratea por jornada
 MEDIAN_INITIAL_BALANCE = 6_000.0
 # Empresas por tamaño (Cifras PYME, Ministerio de Industria, mayo de 2026; datos de la
@@ -168,6 +187,7 @@ class Params:
     retirement_age: int = 67
     # vivienda
     rent_cap_monthly: float | None = None        # tope de alquiler (€/mes); None = sin tope
+    rent_cap_large_monthly: float | None = None  # tope solo para grandes tenedores
     eviction_months: int = 12                    # meses de impago antes del desahucio
     ministry_budget: dict[str, float] = field(
         default_factory=lambda: {m: 1.0 for m in MINISTRIES})

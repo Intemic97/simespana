@@ -39,8 +39,8 @@ def test_money_is_conserved():
     from simespana.population import generate
 
     params = C.Params()
-    persons, firms, gov, rel = generate(300, 1, params)
-    eco = Economy(persons, firms, gov, params, Ledger(None), 1, rel)
+    persons, firms, gov, rel, dw = generate(300, 1, params)
+    eco = Economy(persons, firms, gov, params, Ledger(None), 1, rel, dwellings=dw)
     start = total_money(eco)
     for m in range(14):
         eco.month = m
@@ -197,10 +197,10 @@ def test_social_network_does_not_change_economy(tmp_path):
 
     def balances(with_social: bool):
         params = C.Params()
-        persons, firms, gov, rel = generate(300, 4, params)
+        persons, firms, gov, rel, dw = generate(300, 4, params)
         social = SocialNetwork(persons, [(a, b) for a, b, k in rel if k == "amistad"], 4) \
             if with_social else None
-        eco = Economy(persons, firms, gov, params, Ledger(None), 4, rel, social)
+        eco = Economy(persons, firms, gov, params, Ledger(None), 4, rel, social, dw)
         for m in range(14):
             eco.month = m
             eco.step()
@@ -235,35 +235,67 @@ def _small_economy(seed=3, n=300):
     from simespana.ledger import Ledger
     from simespana.population import generate
     params = C.Params()
-    persons, firms, gov, rel = generate(n, seed, params)
-    return Economy(persons, firms, gov, params, Ledger(None), seed, rel)
+    persons, firms, gov, rel, dw = generate(n, seed, params)
+    return Economy(persons, firms, gov, params, Ledger(None), seed, rel, dwellings=dw)
 
 
 def test_eviction_after_unpaid_months():
-    eco = _small_economy()
-    eco.params.eviction_months = 2
-    t = next(p for p in eco.persons if p.tenure == "alquiler" and p.status != "empleado")
-    landlord = t.landlord
-    for m in range(5):
-        eco.month = m
-        t.balance = -50_000.0           # no puede pagar nunca
-        eco.rents()
-        eco.ledger.flush()
-        if t.tenure != "alquiler":
-            break
-    assert t.tenure == "cedida" and t.landlord is None and m == 2   # 3.er mes sin pagar
-    assert t.id not in eco.persons[landlord].tenants
-    kinds = [r[0] for r in eco.ledger.db.execute("SELECT kind FROM events WHERE agent=?", (t.account,))]
-    assert "impago_alquiler" in kinds and "desahucio" in kinds
+    """El gran tenedor desahucia al cumplirse el plazo legal; el pequeño propietario espera
+    SMALL_OWNER_TOLERANCE meses más."""
+    for big in (True, False):
+        eco = _small_economy(n=600)
+        eco.params.eviction_months = 2
+        t = next(p for p in eco.persons if p.home is not None and eco.dwellings[p.home].big == big)
+        d = eco.dwellings[t.home]
+        for m in range(12):
+            eco.month = m
+            t.balance = -50_000.0           # no puede pagar nunca
+            eco.rents()
+            eco.ledger.flush()
+            if t.tenure != "alquiler":
+                break
+        assert t.tenure == "cedida" and t.home is None and d.tenant is None
+        assert m == 2 + (0 if big else C.SMALL_OWNER_TOLERANCE)
+        assert t.left_home_reason == "desahucio" and d.state in ("libre", "alquilada", "retirada")
+        kinds = [r[0] for r in eco.ledger.db.execute("SELECT kind FROM events WHERE agent=?", (t.account,))]
+        assert "impago_alquiler" in kinds and "desahucio" in kinds
 
 
 def test_rent_cap_action():
     eco = simulation.run(policy.Scenario("t", "", [
         {"mes": 1, "tipo": "tope_alquiler", "maximo_mensual": 600},
         {"mes": 1, "tipo": "plazo_desahucio", "meses": 3}]), 300, 14, seed=2, verbose=False)
-    rents = [p.rent for p in eco.persons if p.tenure == "alquiler"]
+    rents = [d.rent for d in eco.dwellings if d.state == "alquilada"]
     assert rents and max(rents) <= 600          # también tras la actualización anual por IPC
     assert eco.params.eviction_months == 3
+
+
+def test_housing_market_withdrawal_under_cap(tmp_path):
+    """Con un tope muy por debajo del mercado, los propietarios retiran pisos (al quedar libres
+    o al vencer el contrato); sin tope no. El tope a grandes tenedores no toca a los pequeños."""
+    from simespana import metrics
+    runs = {}
+    for name, acts in (("base", []),
+                       ("tope", [{"mes": 1, "tipo": "tope_alquiler", "maximo_mensual": 450}]),
+                       ("grandes", [{"mes": 1, "tipo": "tope_alquiler_grandes", "maximo_mensual": 450}])):
+        runs[name] = simulation.run(policy.Scenario(name, "", acts), 800, 24, seed=3,
+                                    db_path=tmp_path / f"{name}.db", verbose=False)
+    h = {k: metrics.housing(e, e.alive_persons()) for k, e in runs.items()}
+    assert h["tope"]["pisos_retirados"] > h["base"]["pisos_retirados"] + 10
+    assert h["tope"]["pisos_alquilados"] < h["base"]["pisos_alquilados"]
+    assert h["grandes"]["pisos_retirados_pequenos"] <= h["base"]["pisos_retirados_pequenos"] + 2
+    assert h["grandes"]["pisos_retirados_grandes"] > h["base"]["pisos_retirados_grandes"]
+    big = [d for d in runs["grandes"].dwellings if d.big and d.state == "alquilada"]
+    small = [d for d in runs["grandes"].dwellings if not d.big and d.state == "alquilada"]
+    assert all(d.rent <= 450 for d in big) and max(d.rent for d in small) > 450
+    assert 0.03 < h["base"]["cuota_grandes_tenedores"] < 0.15
+    # contratos: los cerrados tienen motivo; cada vivienda alquilada tiene uno abierto
+    con = sqlite3.connect(tmp_path / "tope.db")
+    open_ = dict(con.execute("SELECT dwelling, tenant FROM tenancies WHERE end_month IS NULL"))
+    e = runs["tope"]
+    assert open_ == {d.id: d.tenant for d in e.dwellings if d.state == "alquilada"}
+    reasons = {r[0] for r in con.execute("SELECT DISTINCT end_reason FROM tenancies WHERE end_month IS NOT NULL")}
+    assert "fin_contrato" in reasons
 
 
 def test_scenarios_api_end_to_end(tmp_path):
@@ -363,3 +395,92 @@ def test_belief_metrics_and_table(tmp_path):
     assert 1 <= m["ideologia_cis_media"] <= 10 and 0 <= m["satisfaccion_gobierno"] <= 1
     n_alive = con.execute("SELECT COUNT(*) FROM person_month WHERE month=2").fetchone()[0]
     assert con.execute("SELECT COUNT(*) FROM belief_month WHERE month=2").fetchone()[0] == n_alive
+
+
+def test_social_diffusion_campaign(tmp_path):
+    """Difusión por redes: el emisor se fija en el mensaje, sus seguidores cercanos se acercan,
+    la economía no cambia y con otra semilla se usa el mismo puesto del ranking de seguidores."""
+    import numpy as np
+
+    from simespana.population import generate
+    from simespana.social import SocialNetwork
+    persons, _, _, rel, _ = generate(400, 7, C.Params())
+    social = SocialNetwork(persons, [(a, b) for a, b, k in rel if k == "amistad"], 7)
+    top = simulation.follower_rank(social)[:2]
+    target = (0.6, 0.5)
+    camp = {"mes": 2, "tipo": "difusion_redes", "personas": top, "rangos": [0, 1], "semilla_ref": 7,
+            "econ": target[0], "cult": target[1], "intensidad": 5, "duracion_meses": None}
+    policy.validate(camp)
+    for name, acts in (("base", []), ("camp", [camp])):
+        simulation.run(policy.Scenario(name, "", acts), 400, 10, seed=7, db_path=tmp_path / f"{name}.db",
+                       verbose=False)
+    b, c = sqlite3.connect(tmp_path / "base.db"), sqlite3.connect(tmp_path / "camp.db")
+    q = "SELECT SUM(balance), COUNT(*) FROM person_month WHERE month = 9"
+    assert b.execute(q).fetchone() == c.execute(q).fetchone()          # economía intacta
+    assert sorted(int(r[0][1:]) for r in c.execute(
+        "SELECT agent FROM events WHERE kind = 'difusion_redes'")) == sorted(top)
+    for i in top:
+        assert c.execute("SELECT econ, cult FROM belief_month WHERE month = 9 AND id = ?",
+                         (i,)).fetchone() == target
+    beliefs = lambda db, m: {r[0]: np.array(r[1:]) for r in db.execute(
+        "SELECT id, econ, cult FROM belief_month WHERE month = ?", (m,))}
+    b1, b9, c9 = beliefs(b, 1), beliefs(b, 9), beliefs(c, 9)
+    fol = {r[0] for r in c.execute(f"SELECT a FROM relations WHERE kind = 'sigue_a' AND b IN ({top[0]}, {top[1]})")}
+    near = [i for i in fol - set(top) if i in c9 and i in b1 and np.linalg.norm(b1[i] - target) < 0.6]
+    assert near
+    t = np.array(target)
+    assert np.mean([np.linalg.norm(c9[i] - t) - np.linalg.norm(b9[i] - t) for i in near]) < -0.01
+    assert all(np.allclose(b1[i], beliefs(c, 1)[i]) for i in b1)       # antes de la campaña, igual
+
+    # otra semilla: emisores = mismos puestos del ranking de esa población
+    from simespana.beliefs import BeliefModel
+    m = BeliefModel(persons, 8)
+    m.follower_rank = [50, 60, 70]
+    assert m.resolve_emitters(camp) == [50, 60]
+    with pytest.raises(ValueError):
+        policy.validate({**camp, "econ": 2})
+    with pytest.raises(ValueError):
+        policy.validate({**camp, "personas": []})
+
+
+def test_pension_and_benefit_actions():
+    eco = _small_economy(seed=3)
+    pr = eco.params
+    retirees = [p for p in eco.persons if p.status == "jubilado"]
+    before = {p.id: p.pension for p in retirees}
+    policy.apply({"mes": 0, "tipo": "pensiones_recorte", "cambio_pct": -10}, eco)
+    for p in retirees:
+        assert p.pension == pytest.approx(max(before[p.id] * 0.9, min(before[p.id], pr.min_pension_monthly)), abs=0.01)
+    policy.apply({"mes": 0, "tipo": "pension_minima", "nuevo_mensual": 1000}, eco)
+    assert all(p.pension >= 1000 for p in retirees)
+    for t, k, v, attr in [("pension_sustitucion", "nuevo", 0.5, "pension_replacement"),
+                          ("pension_maxima", "nuevo_mensual", 3000, "max_pension_monthly"),
+                          ("paro_sustitucion", "nuevo", 0.4, "unemployment_replacement"),
+                          ("paro_tope", "nuevo_mensual", 900, "unemployment_cap_monthly"),
+                          ("paro_duracion", "meses", 6, "unemployment_months"),
+                          ("subsidio", "nuevo_mensual", 300, "subsidy_monthly"),
+                          ("subsidio_duracion", "meses", 10, "subsidy_months")]:
+        a = {"mes": 0, "tipo": t, k: v}
+        policy.validate(a)
+        policy.apply(a, eco)
+        assert getattr(pr, attr) == v
+    with pytest.raises(ValueError):
+        policy.validate({"mes": 0, "tipo": "paro_duracion", "meses": -1})
+    with pytest.raises(ValueError):
+        policy.validate({"mes": 0, "tipo": "pensiones_recorte"})
+
+
+def test_pension_cut_lowers_retirees_satisfaction(tmp_path):
+    """Un recorte de pensiones baja la satisfacción de los jubilados (antes, al bajar su tipo
+    de IRPF, la subía)."""
+    cut = [{"mes": 2, "tipo": "pensiones_recorte", "cambio_pct": -20}]
+    for name, acts in (("base", []), ("cut", cut)):
+        simulation.run(policy.Scenario(name, "", acts), 300, 4, seed=6, db_path=tmp_path / f"{name}.db",
+                       verbose=False)
+    q = ("SELECT b.id, b.sat FROM belief_month b JOIN person_month p ON p.id = b.id AND p.month = b.month "
+         "WHERE b.month = ? AND p.status = 'jubilado'")
+    sat = lambda name, m: dict(sqlite3.connect(tmp_path / f"{name}.db").execute(q, (m,)).fetchall())
+    assert sat("base", 1) == sat("cut", 1)
+    b, c = sat("base", 2), sat("cut", 2)
+    ids = b.keys() & c.keys()
+    assert sum(c[i] - b[i] for i in ids) / len(ids) < -0.05

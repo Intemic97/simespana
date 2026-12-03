@@ -128,7 +128,8 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
                           "nombre": firm_name(seed, fid, r["sector"]), "sector": r["sector"],
                           "region": r["region"], "empleados": r["employees"],
                           "saldo": r["balance"], "ventas": r["revenue"],
-                          "clase": firm_class(r["employees"], works, national), "nacional": national})
+                          "clase": "gran_tenedor" if r["sector"] == "inmobiliaria"
+                          else firm_class(r["employees"], works, national), "nacional": national})
             if owners.get(fid) in person_ids:
                 edges.append({"s": f"P{owners[fid]}", "t": f"F{fid}", "tipo": "propiedad"})
 
@@ -149,8 +150,18 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
         evicted = {frozenset((int(r[0][1:]), int(r[1][1:]))): r[2] for r in db.execute(
             "SELECT agent, other, MAX(month) FROM events WHERE kind = 'desahucio' AND month <= ? "
             "GROUP BY agent, other", (m,))}
+        # alquiler: contratos vigentes este mes (inquilino → propietario, persona o empresa)
+        tenancies = _has_table(db, "tenancies")
+        if tenancies:
+            for r in db.execute("SELECT tenant, owner FROM tenancies WHERE start_month <= ? "
+                                "AND (end_month IS NULL OR end_month > ?)", (m, m)):
+                a = f"P{r['tenant']}"
+                if a in node_ids and r["owner"] in node_ids and a != r["owner"]:
+                    edges.append({"s": a, "t": r["owner"], "tipo": "alquiler"})
         for r in db.execute("SELECT a, b, kind, since_month FROM relations WHERE since_month <= ?", (m,)):
             if r["kind"] == "inquilino_de":
+                if tenancies:
+                    continue
                 end = evicted.get(frozenset((r["a"], r["b"])))
                 if end is not None and r["since_month"] <= end:
                     continue
@@ -315,8 +326,11 @@ def create_app(runs_dir: str | Path = "runs", scenarios_dir: str | Path = "scena
         db.close()
         works, national = _firm_flags(sqlite3.connect(resolve(run))).get(fid, (False, False))
         n_emp = serie[-1]["empleados"] if serie else 0
+        housing = f["sector"] == "inmobiliaria"
         return {"id": acc, "nombre": firm_name(seed, fid, f["sector"]), "sector": f["sector"],
-                "clase": firm_class(n_emp, works, national), "nacional": national, "duenio_trabaja": works,
+                "clase": "gran_tenedor" if housing else firm_class(n_emp, works, national),
+                "nacional": national, "duenio_trabaja": works,
+                "viviendas": _firm_dwellings(resolve(run), acc) if housing else None,
                 "impuestos": impuestos,
                 "region": f["region"], "creada_mes": f["created_month"],
                 "propietario": {"id": f"P{owner}", "nombre": names(f"P{owner}")},
@@ -362,6 +376,24 @@ def _beliefs_at(db: sqlite3.Connection, month: int) -> dict[str, tuple[float, fl
             "SELECT id, econ, cult, sat FROM belief_month WHERE month = ?", (month,))}
     except sqlite3.OperationalError:              # ejecuciones anteriores a la fase 3
         return {}
+
+
+def _has_table(db: sqlite3.Connection, name: str) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+def _firm_dwellings(path, acc: str) -> dict:
+    """Pisos de un gran tenedor: cuántos tiene al principio y cuántos alquila al final."""
+    db = sqlite3.connect(path)
+    total = db.execute("SELECT COUNT(*) FROM dwellings WHERE owner = ?", (acc,)).fetchone()[0]
+    rented = db.execute("SELECT COUNT(*) FROM tenancies WHERE owner = ? AND end_month IS NULL",
+                        (acc,)).fetchone()[0]
+    withdrawn = db.execute("SELECT COUNT(*) FROM events WHERE agent = ? AND kind = 'piso_retirado'",
+                           (acc,)).fetchone()[0]
+    back = db.execute("SELECT COUNT(*) FROM events WHERE agent = ? AND kind = 'piso_vuelve_al_mercado'",
+                      (acc,)).fetchone()[0]
+    db.close()
+    return {"total": total, "alquiladas": rented, "retiradas": withdrawn - back}
 
 
 def _firm_flags(db: sqlite3.Connection) -> dict[int, tuple[bool, bool]]:

@@ -13,9 +13,20 @@ Dinámica mensual (Friedkin-Johnsen con confianza acotada):
      atrae quien está cerca (distancia < EPS_ATTRACT); quien está muy lejos repele un poco
      (efecto rebote → polarización); en medio, se ignora.
   2. El ancla tira hacia la posición natural: un empujón temporal se disipa si no se mantiene.
-  3. Experiencia económica propia (despido, desahucio, subida de impuestos, renta) y del país
-     (paro, inflación): mueven sobre todo la satisfacción y, algo, el eje económico.
+  3. Experiencia económica propia (despido, desahucio, renta neta, escala de IRPF) y del país
+     (paro): mueven sobre todo la satisfacción y, algo, el eje económico.
+     - La satisfacción responde al cambio de la renta neta *real* (deflactada por el IPC) de
+       nómina, pensión, prestación o IMV, con aversión a la pérdida. Así un recorte de pensiones
+       o prestaciones baja la satisfacción, y una subida de impuestos también (vía renta neta).
+       No se aplica el mes en que cambia la situación (despido, jubilación…): ese tiene su shock.
+     - El eje económico solo responde a cambios de la *escala* de IRPF (se recalcula el tipo
+       con el salario del mes anterior), no a que la renta suba o baje de tramo.
   4. Mucha insatisfacción radicaliza un poco (aleja del centro).
+  5. Difusión por redes (escenarios): unas cuentas emisoras difunden una posición fija del
+     plano. Mientras dura la campaña, el emisor se queda en esa posición y pesa más para sus
+     seguidores (CAMPAIGN_WEIGHT × intensidad, en vez del peso normal de una cuenta seguida).
+     A partir de ahí la idea se propaga sola por el grafo con las reglas del punto 1: atrae a
+     quien está cerca, se ignora a media distancia y provoca rechazo en quien está lejos.
 
 Usa su propio RNG: no altera la economía. Coeficientes aproximados; pendiente de calibrar
 con los microdatos del CIS (autoubicación 1–10 y su relación con edad, estudios, región…).
@@ -43,11 +54,19 @@ NOISE = 0.015                # deriva aleatoria mensual
 SHOCK_LAYOFF = {"sat": -0.15, "trust": -0.05, "econ": -0.06}
 SHOCK_HIRED = {"sat": 0.06, "trust": 0.02, "econ": 0.05}   # simétrico al despido: sin deriva
 SHOCK_EVICTION = {"sat": -0.20, "trust": -0.10, "econ": -0.06}
-TAX_ECON = 1.5               # Δ tipo efectivo de IRPF → eje económico (hacia «menos impuestos»)
-TAX_SAT = 2.0                # Δ tipo efectivo de IRPF → satisfacción
+SHOCK_NONRENEWAL = {"sat": -0.10, "trust": -0.04, "econ": -0.04}   # el casero no renueva
+TAX_ECON = 1.5               # Δ tipo efectivo de IRPF por cambio de escala → eje económico
+INCOME_SAT_LOSS = 0.6        # caída relativa de la renta neta real → satisfacción (−10 % → −0,06)
+INCOME_SAT_GAIN = 0.3        # subida relativa (la mitad: aversión a la pérdida)
+INCOME_FLOOR = 300.0         # €/mes reales: base mínima para calcular la variación relativa
+INCOME_MAX_CHANGE = 0.6      # tope de la variación relativa considerada en un mes
 SOCIOTROPIC_UNEMPLOYMENT = 1.5   # Δ paro nacional (mes a mes) → satisfacción de todos
 SAT_REVERSION = 0.03         # vuelta mensual de la satisfacción a su nivel habitual
 RADICALIZATION = 0.012       # deriva hacia los extremos si la satisfacción es muy baja
+
+# --- difusión por redes ----------------------------------------------------------------
+CAMPAIGN_WEIGHT = 1.0        # peso de un emisor en campaña para sus seguidores (× intensidad);
+                             # una cuenta seguida normal pesa TIE_WEIGHT["red_social"] = 0,25
 
 # --- distribución inicial (calibrada para parecerse a la autoubicación del CIS: media ≈ 4,7,
 #     desviación ≈ 2, tras el rodaje) ----------------------------------------------------
@@ -88,8 +107,13 @@ class BeliefModel:
         self.susc = np.zeros(cap)
         self.prev_status: dict[int, str] = {}
         self.prev_tenure: dict[int, str] = {}
-        self.prev_tax_rate: dict[int, float] = {}
+        self.prev_gross: dict[int, float] = {}        # base del IRPF del mes anterior
+        self.prev_tax_rate: dict[int, float] = {}     # tipo efectivo de esa base el mes anterior
+        self.prev_income: dict[int, float] = {}       # renta neta regular real del mes anterior
         self.prev_unemployment: float | None = None
+        self.seed = seed
+        self.campaigns: list[dict] = []          # difusión por redes (ver add_campaign)
+        self.follower_rank: list[int] = []       # ids por nº de seguidores (lo fija simulation.run)
         wealth = np.array([max(1.0, p.balance) for p in persons])
         self._wealth_mu, self._wealth_sd = float(np.log(wealth).mean()), float(np.log(wealth).std() or 1)
         for p in persons:
@@ -110,7 +134,7 @@ class BeliefModel:
         lr = r.normal(0, LR_SD)
         econ = (lr + 0.12 * np.clip(zw, -2.5, 2.5)
                 + (0.20 if p.firm_owned is not None else 0.0)
-                + (0.12 if p.tenants else 0.0)
+                + (0.12 if p.properties else 0.0)
                 - (0.10 if p.status == PARADO else 0.0)
                 - (0.08 if (p.employer or "").startswith("GOV:") else 0.0)
                 - (0.05 if p.tenure == "alquiler" else 0.0)
@@ -140,6 +164,41 @@ class BeliefModel:
                                      - (0.10 if p.age > 65 else 0.0) + self.rng.normal(0, 0.06), 0.05, 0.7))
         self.n = max(self.n, i + 1)
 
+    # ------------------------------------------------------------------ difusión por redes
+    def resolve_emitters(self, action: dict) -> list[int]:
+        """Emisores de una campaña en esta semilla.
+
+        En la semilla de referencia (la que se usó al elegirlos en el editor) son esas personas.
+        Con otra semilla la población es otra, así que se toma a quien ocupa el mismo puesto en
+        el ranking de seguidores: se conserva el alcance de la campaña, no la identidad.
+        """
+        ids = [int(i) for i in action.get("personas", [])]
+        ref = action.get("semilla_ref")
+        ranks = action.get("rangos")
+        if ref is None or int(ref) == self.seed or not ranks or not self.follower_rank:
+            return ids
+        return [self.follower_rank[min(int(r), len(self.follower_rank) - 1)] for r in ranks]
+
+    def add_campaign(self, action: dict, month: int) -> list[int]:
+        emitters = self.resolve_emitters(action)
+        dur = action.get("duracion_meses")
+        self.campaigns.append({
+            "emisores": emitters, "econ": float(np.clip(action["econ"], -1, 1)),
+            "cult": float(np.clip(action["cult"], -1, 1)),
+            "peso": CAMPAIGN_WEIGHT * float(action.get("intensidad", 1.0)),
+            "desde": month, "hasta": None if dur in (None, "") else month + int(dur)})
+        return emitters
+
+    def _active_campaigns(self, month: int) -> list[dict]:
+        return [c for c in self.campaigns
+                if c["desde"] <= month and (c["hasta"] is None or month < c["hasta"])]
+
+    def _pin(self, campaigns: list[dict], persons: list[Person]) -> None:
+        for c in campaigns:
+            for i in c["emisores"]:
+                if i < len(persons) and persons[i].alive and i < len(self.econ):
+                    self.econ[i], self.cult[i] = c["econ"], c["cult"]
+
     # ------------------------------------------------------------------ paso mensual
     def burn_in(self, eco, follows, links) -> None:
         """Rodaje sin shocks antes del mes 0, para que la distribución de partida sea estable."""
@@ -155,6 +214,13 @@ class BeliefModel:
                 self._add(p)
         alive = [p for p in persons if p.alive]
         ids = np.array([p.id for p in alive])
+        # campañas de difusión (no durante el rodaje): el emisor se fija en su mensaje
+        campaigns = self._active_campaigns(eco.month) if shocks else []
+        self._pin(campaigns, persons)
+        boost: dict[int, float] = {}
+        for c in campaigns:
+            for i in c["emisores"]:
+                boost[i] = max(boost.get(i, 0.0), c["peso"])
         x0e, x0c = self.econ.copy(), self.cult.copy()
 
         # compañeros de trabajo (por empleador, este mes)
@@ -182,7 +248,8 @@ class BeliefModel:
                 if len(mates) > MAX_COWORKERS:
                     mates = list(self.rng.choice(mates, size=MAX_COWORKERS, replace=False))
                 neigh += [(j, TIE_WEIGHT["trabajo"]) for j in mates]
-            neigh += [(j, TIE_WEIGHT["red_social"]) for j in follows.get(i, []) if persons[j].alive]
+            neigh += [(j, boost.get(j, TIE_WEIGHT["red_social"])) for j in follows.get(i, [])
+                      if persons[j].alive]
 
             pull_e = pull_c = tot = 0.0
             for j, w in neigh:
@@ -206,16 +273,29 @@ class BeliefModel:
                 self._shock(i, SHOCK_LAYOFF, de)
             elif prev == PARADO and p.status == EMPLEADO:
                 self._shock(i, SHOCK_HIRED, de)
-            if self.prev_tenure.get(i) == "alquiler" and p.tenure == "cedida" and p.landlord is None:
-                self._shock(i, SHOCK_EVICTION, de)
-            gross = p.gross_salary if p.status == EMPLEADO else (p.pension if p.status == JUBILADO else 0.0)
-            rate = irpf_annual(gross * 12, eco.params) / (gross * 12) if gross > 0 else 0.0
-            if i in self.prev_tax_rate and gross > 0:
-                d = rate - self.prev_tax_rate[i]
+            if p.left_home_month == eco.month:
+                if p.left_home_reason == "desahucio":
+                    self._shock(i, SHOCK_EVICTION, de)
+                elif p.left_home_reason == "fin_contrato":
+                    self._shock(i, SHOCK_NONRENEWAL, de)
+            same = prev == p.status
+            # escala de IRPF: tipo de hoy sobre la base del mes pasado (aísla el cambio de política)
+            g0 = self.prev_gross.get(i, 0.0)
+            if same and g0 > 0:
+                d = irpf_annual(g0 * 12, eco.params) / (g0 * 12) - self.prev_tax_rate[i]
                 if abs(d) > 1e-4:
                     de[i] += TAX_ECON * d
-                    self.sat[i] -= TAX_SAT * d
-            self.prev_tax_rate[i] = rate
+            gross = p.gross_salary if p.status == EMPLEADO else (p.pension if p.status == JUBILADO else 0.0)
+            self.prev_gross[i] = gross
+            self.prev_tax_rate[i] = irpf_annual(gross * 12, eco.params) / (gross * 12) if gross > 0 else 0.0
+            # renta neta regular real (nómina, pensión, prestación o IMV)
+            income = p.regular_income_month / eco.price_index
+            if same and i in self.prev_income:
+                rel = (income - self.prev_income[i]) / max(self.prev_income[i], INCOME_FLOOR)
+                rel = float(np.clip(rel, -INCOME_MAX_CHANGE, INCOME_MAX_CHANGE))
+                if abs(rel) > 1e-3:
+                    self.sat[i] += (INCOME_SAT_LOSS if rel < 0 else INCOME_SAT_GAIN) * rel
+            self.prev_income[i] = income
             self.prev_status[i], self.prev_tenure[i] = p.status, p.tenure
 
         # aplicar: social + ancla + ruido + radicalización por insatisfacción
@@ -226,6 +306,7 @@ class BeliefModel:
         e[angry] += RADICALIZATION * np.sign(e[angry])
         c[angry] += RADICALIZATION * np.sign(c[angry])
         self.econ[ids], self.cult[ids] = np.clip(e, -1, 1), np.clip(c, -1, 1)
+        self._pin(campaigns, persons)
 
         s = self.sat[ids] - SOCIOTROPIC_UNEMPLOYMENT * du
         s += SAT_REVERSION * (self.sat_base[ids] - s)
